@@ -3,7 +3,7 @@ use rustix::fs::{renameat_with, RenameFlags, CWD};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::Read,
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::Path,
     process::Command,
@@ -103,6 +103,39 @@ fn get(agent:&ureq::Agent, url:&str)->Result<ureq::http::Response<ureq::Body>>{
     Ok(response)
 }
 
+fn public_tag(location:&str)->Result<&str> {
+    let path=location.strip_prefix("https://github.com").unwrap_or(location);
+    let tag=path.strip_prefix("/johlem/hfget/releases/tag/v").ok_or("Unexpected release redirect")?;
+    version(tag)?;
+    Ok(tag)
+}
+
+fn latest(agent:&ureq::Agent)->Result<serde_json::Value>{
+    let mut response=agent.get(API).call().map_err(|e|format!("Release lookup failed: {e}"))?;
+    match response.status().as_u16(){
+        200=>{
+            let text=response.body_mut().with_config().limit(2<<20).read_to_string().map_err(|e|e.to_string())?;
+            serde_json::from_str(&text).map_err(|e|e.to_string())
+        }
+        403|429=>{
+            // A shared IP can exhaust the unauthenticated API quota. Read the
+            // public redirect without following it or trusting arbitrary URLs.
+            println!("GitHub API unavailable. Checking the public release link…");
+            let public:ureq::Agent=ureq::Agent::config_builder()
+                .https_only(true).max_redirects(0)
+                .timeout_global(Some(Duration::from_secs(30)))
+                .user_agent(concat!("hfget/",env!("CARGO_PKG_VERSION"))).build().into();
+            let redirect=public.get("https://github.com/johlem/hfget/releases/latest").call()
+                .map_err(|e|format!("Public release lookup failed: {e}"))?;
+            if !redirect.status().is_redirection(){return Err("Expected a release redirect".into())}
+            let location=redirect.headers().get("location").and_then(|v|v.to_str().ok()).ok_or("Missing release redirect")?;
+            let release=public_tag(location)?;
+            Ok(serde_json::json!({"tag_name":format!("v{release}"),"draft":false,"prerelease":false}))
+        }
+        code=>Err(format!("GitHub release lookup returned HTTP {code}"))
+    }
+}
+
 pub fn update()->Result<()> {
     let current=env!("CARGO_PKG_VERSION");
     let target=std::env::current_exe().map_err(|e|e.to_string())?;
@@ -113,12 +146,12 @@ pub fn update()->Result<()> {
     if (disk.dev(),disk.ino())!=(running.dev(),running.ino()){return Err("Executable changed. Retry.".into())}
     let agent:ureq::Agent=ureq::Agent::config_builder()
         .https_only(true)
+        .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(180)))
         .user_agent(concat!("hfget/",env!("CARGO_PKG_VERSION")))
         .build().into();
     println!("Checking github.com/johlem/hfget for a stable release…");
-    let text=get(&agent,API)?.body_mut().with_config().limit(2<<20).read_to_string().map_err(|e|e.to_string())?;
-    let meta:serde_json::Value=serde_json::from_str(&text).map_err(|e|e.to_string())?;
+    let meta=latest(&agent)?;
     if meta["draft"]!=false || meta["prerelease"]!=false {return Err("Expected a stable release".into())}
     let release=meta["tag_name"].as_str().and_then(|s|s.strip_prefix('v')).ok_or("Invalid release tag")?;
     if version(release)?<=version(current)?{
@@ -144,6 +177,13 @@ pub fn update()->Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validate_public_redirect(){
+        assert_eq!(public_tag("https://github.com/johlem/hfget/releases/tag/v0.7.0").unwrap(),"0.7.0");
+        assert!(public_tag("https://example.com/johlem/hfget/releases/tag/v1.0.0").is_err());
+        assert!(public_tag("/johlem/hfget/releases/tag/v0.7.0/extra").is_err());
+        assert!(public_tag("/other/hfget/releases/tag/v0.7.0").is_err());
+    }
     #[test]
     fn stable_tags_and_checksums(){
         assert!(version("1.10.0").unwrap()>version("1.9.9").unwrap());

@@ -23,7 +23,7 @@ jobs:
       (github.repository == 'johlem/hfget' &&
       (github.event_name == 'release' ||
       (github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.before == '42103169c5a8b6fcff498fec1c3c444b859be18a'))))
+      (github.event_name == 'workflow_dispatch' || github.event.before == '45b8e935596903cdd47e8d3268760efdd26839dd'))))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
