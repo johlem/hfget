@@ -16,16 +16,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             crate::history::clear().map_err(|e|e.to_string())?;
             println!("Destination history cleared. Models and settings are unchanged.");
         }
-        "--update" if args.len() <= 2 => {
-            if cfg!(all(target_os="linux", target_arch="x86_64", target_env="musl")) && !std::env::current_exe().map_err(|e|e.to_string())?.starts_with("/nix/store") {
-                if args.len()!=1 {return Err("Standalone updates only use official GitHub Releases. Run hfget --update.".into())}
-                return crate::standalone::update();
-            }
-            let status = std::process::Command::new("bash")
-                .args(["-c", include_str!("../update.sh"), "hfget-update", env!("CARGO_PKG_VERSION")])
-                .args(&args[1..]).status().map_err(|e| e.to_string())?;
-            if !status.success() { return Err("Update interrupted.".into()); }
-        }
+        "--check-update" if args.len()==1 => match crate::standalone::check()? {
+            Some(v)=>println!("hfget {v} available. Run hfget --update to install."),
+            None=>println!("hfget {} is up to date.",env!("CARGO_PKG_VERSION")),
+        },
+        "--update" if args.len() <= 2 => return install(args.get(1).map(String::as_str),None),
         "--gpu" | "--gpu-processes" | "--doctor" if args.len()==1 => {
             let page=match args[0].as_str(){"--gpu"=>5,"--gpu-processes"=>6,_=>8};
             let dir=crate::history::default_dir();
@@ -112,4 +107,20 @@ mod tests {
         assert!(verify(&p).is_err());
         fs::remove_dir_all(p).unwrap();
     }
+}
+
+pub fn install(source:Option<&str>,reviewed:Option<&str>)->Result<(),String>{
+    if crate::standalone::is_static(){
+        if source.is_some(){return Err("Standalone updates only use official GitHub Releases. Run hfget --update.".into())}
+        return crate::standalone::update(reviewed);
+    }
+    let mut cmd=std::process::Command::new("bash");
+    cmd.args(["-c",include_str!("../update.sh"),"hfget-update",env!("CARGO_PKG_VERSION")]);
+    if let Some(s)=source {cmd.arg(s);}
+    if let Some(v)=reviewed {
+        cmd.env("HFGET_UPDATE_SOURCE",format!("github:johlem/hfget/v{v}"));
+    }
+    let status=cmd.status().map_err(|e|e.to_string())?;
+    if !status.success(){return Err("Update interrupted.".into());}
+    Ok(())
 }

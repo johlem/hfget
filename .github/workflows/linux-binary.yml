@@ -23,7 +23,7 @@ jobs:
       (github.repository == 'johlem/hfget' &&
       (github.event_name == 'release' ||
       (github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.before == '45b8e935596903cdd47e8d3268760efdd26839dd'))))
+      (github.event_name == 'workflow_dispatch' || github.event.before == '842fd7defec00a784de2dfbee9830c52b285ff1d'))))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -39,7 +39,7 @@ jobs:
       - id: source
         name: Select a released revision from main
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.7.0' }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.8.0' }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -58,7 +58,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
-          cargo test --locked --target x86_64-unknown-linux-musl standalone::tests
+          cargo test --locked --target x86_64-unknown-linux-musl -- standalone::tests notice::tests
           cargo build --locked --release --target x86_64-unknown-linux-musl
       - name: Test in an empty root and generate checksum
         env:
@@ -112,11 +112,11 @@ jobs:
           bin=hfget-linux-x86_64
           sha256sum -c "$bin.sha256"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$TAG" = v0.7.0
+            test "$TAG" = v0.8.0
             test "$REV" = "$GITHUB_SHA"
             gh release create "$TAG" "$bin" "$bin.sha256" --target "$REV" \
-              --title 'hfget 0.7.0 — Standalone Linux updates' \
-              --notes 'Standalone Linux x86_64 users: download the binary and checksum below once. Run `sha256sum -c hfget-linux-x86_64.sha256`, then `install -Dm755 hfget-linux-x86_64 "$HOME/.local/bin/hfget"`. Future updates use `hfget --update` without Nix. The updater verifies SHA-256 and checks the executable before and after replacement, with automatic rollback on failed post-install checks. Nix installations keep their existing update path.'
+              --title 'hfget 0.8.0 — Startup update notifications' \
+              --notes 'Launch hfget to check for a new stable release in the background. Press F12 to review, then y to install and exit or Esc to defer. F9 → u → s changes the startup preference. Use `hfget --check-update` to check manually. No automatic installation. Upgrade 0.7.0 with `hfget --update`.'
           else
             test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$REV"
             test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false

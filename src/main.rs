@@ -1,3 +1,4 @@
+mod notice;
 mod standalone;
 mod services;
 mod history;
@@ -48,6 +49,7 @@ Usage: hfget [URL] [DESTINATION]
   hfget --doctor                  Check VRAM, RAM, swap and storage (F8)
   hfget --gpu                     Show VRAM and estimated model budget
   hfget --search QUERY            Search GGUF models interactively (F4)
+  hfget --check-update           Check for a stable release without installing
   hfget --update [SOURCE]         Update this installation (SOURCE is Nix-only)
   hfget --version
   HFGET_DIR sets the default destination. Press F3 for ~/models.
@@ -79,6 +81,7 @@ enum Screen {
 }
 
 struct App {
+    notice:notice::Notice,
     library: library::Library,
     example: String,
     dash: dashboard::Dashboard,
@@ -128,6 +131,7 @@ fn main() -> std::io::Result<()> {
     }
     let input = [args.first().cloned().unwrap_or_default(), args.get(1).cloned().unwrap_or_else(history::default_dir)];
     let mut app = App {
+        notice:notice::Notice::start(!monitor),
         library: library::Library::default(),
         example: disk::example_destination(),
         dash: dashboard::Dashboard::default(),
@@ -160,6 +164,14 @@ fn main() -> std::io::Result<()> {
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     ratatui::restore();
     r?;
+    if let Some(v)=app.notice.install.as_deref(){
+        if let Err(e)=cli::install(None,Some(v)){
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        println!("Run hfget again to continue.");
+        return Ok(());
+    }
     std::process::exit(app.summary());
 }
 
@@ -175,13 +187,14 @@ impl App {
                 let _ = execute!(std::io::stdout(), EnableBracketedPaste);
                 self.dash.completed(result);
             }
+            self.notice.poll();
             self.tick();
             self.sample();
             term.draw(|f| self.draw(f))?;
             if event::poll(Duration::from_millis(150))? {
                 match event::read()? {
                     Event::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
-                    Event::Paste(s) if !self.library.active && self.dash.page==0 && matches!(self.screen, Screen::Form) => {
+                    Event::Paste(s) if !self.notice.confirming && !self.library.active && self.dash.page==0 && matches!(self.screen, Screen::Form) => {
                         s.trim().chars().filter(|c| !c.is_control()).for_each(|c| self.insert(c))
                     }
                     _ => {}
@@ -291,10 +304,19 @@ impl App {
         self.error.clear();
     }
 
+    fn can_offer_update(&self)->bool{
+        !self.library.active && self.dash.page==0 && self.job.is_none() &&
+            matches!(self.screen,Screen::Form|Screen::Results|Screen::Select)
+    }
+
     fn key(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && k.code == KeyCode::Char('c') {
             self.quit = true;
+            return;
+        }
+        if self.can_offer_update() && self.notice.key(k.code){
+            if self.notice.install.is_some(){self.quit=true;}
             return;
         }
         if self.library_key(k.code){return;}
@@ -534,6 +556,11 @@ impl App {
             }
         }
         f.render_widget(Line::from(title), head);
+        if self.can_offer_update() && head.height>=2 {
+            if let Some(text)=self.notice.banner(){
+                f.render_widget(Line::from(text).yellow().bold(),Rect::new(head.x,head.y+1,head.width,1));
+            }
+        }
 
         let keys = match self.screen {
             Screen::Form => {
@@ -572,6 +599,7 @@ impl App {
         };
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), msg);
         let credit = Line::from("F1 help · F5 GPU · F8 doctor · F9 settings · F10 library · F11 services").dark_gray();
+        let keys=if self.notice.confirming {"y install and exit · Esc later"}else{keys};
         f.render_widget(Paragraph::new(vec![Line::from(keys).fg(ACCENT), credit]), foot);
     }
 

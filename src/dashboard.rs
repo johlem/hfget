@@ -85,7 +85,11 @@ impl App {
             KeyCode::Down=>self.dash.scroll=self.dash.scroll.saturating_add(1),
             KeyCode::PageUp=>self.dash.scroll=self.dash.scroll.saturating_sub(10),
             KeyCode::PageDown=>self.dash.scroll=self.dash.scroll.saturating_add(10),
-            KeyCode::Char(c @ ('m'|'+'|'-'|'r'|'t')) if matches!(self.dash.page,7|9)=>{
+            KeyCode::Char('u') if self.dash.page==9=>{
+                settings::change('u');
+                self.dash.note="Startup check changed · s save for next launch".into();
+            }
+            KeyCode::Char(c @ ('m' |'+'|'-'|'r'|'t')) if matches!(self.dash.page,7|9)=>{
                 settings::change(c);
                 self.gpu=gpu::Gpu::detect();
                 self.dash.note="Session changed · s save".into();
@@ -144,6 +148,7 @@ impl App {
             9=>vec![format!("m     Recommendation mode     {}",c.mode),
                 format!("+/-   VRAM reserve            {} GiB",resources::gib(self.gpu.reserve).trim_end_matches(" GiB")),
                 format!("r     Refresh interval        {} s",c.interval),
+                format!("u     Check updates on start  {}",if c.updates{"on"}else{"off"}),
                 format!("t     Dashboard theme         {}",c.theme),
                 "s     Save preferences".into(),String::new(),settings::path().display().to_string(),
                 "HFGET_VRAM_GIB and HFGET_RESERVE_GIB override estimates.".into(),
