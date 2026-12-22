@@ -2,6 +2,21 @@
 
 Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface is in English.
 
+## Remember a destination
+
+After all selected files and both reports are saved, hfget records one destination in `$XDG_STATE_HOME/hfget/last-destination.json` (default `~/.local/state/hfget/`). It stores the base folder and mount identity, without a list of models. On startup, an explicit argument wins, followed by HFGET_DIR, a matching remembered folder, then the configured directory. The folder must still exist on the same mount path. If no filesystem UUID is available, the fallback requires the same live mount and directory in the same boot.
+
+Run `hfget --clear-history` or press F10 on the home screen, then c, type CLEAR and press Enter. Clearing the history leaves settings and files intact. A later successful download saves a new destination.
+
+## Review and remove local models
+
+1. On the home screen, set the destination to the **parent** folder containing your repositories. Press F10 (an empty field uses ~/models).
+2. Select a repository and press Enter to review its files and size. This includes **every variant** in that repository folder. Only complete hfget folders with matching manifest sizes and reports are listed. Untracked files, links and partial downloads are excluded. This check does not rehash weights.
+3. Press d, type TRASH and press Enter to rename the folder to a hidden sibling named .hfget-trash-REPOSITORY. This keeps all data on the same drive and frees no space.
+4. Review the TRASH entry. Press r and type RESTORE to recover it, or press d and type DELETE for permanent deletion. Press Enter to confirm or Esc to cancel.
+
+Permanent deletion cannot be undone. Close other programs writing to the folder first. A filesystem error during deletion can leave a partially deleted folder. Files still held open by running processes may continue using space. The manager does not overwrite existing destinations.
+
 ## GPU monitor and resource troubleshooting
 
 Press F5 to open the dashboard inside hfget, including during downloads. Esc returns to the previous screen. Use the arrow keys or Page Up and Page Down to scroll. F1 shows the controls.
@@ -105,4 +120,8 @@ For gated models, accept the license on Hugging Face and supply a read-only HF_T
 
 Run `cargo test --locked` or `nix build`. Network tests use a local HTTP server. Keep Cargo.toml, Cargo.lock and package.nix versions in sync when publishing an update.
 
-MIT license · An independent project by [johlem.net](https://johlem.net)
+## License
+
+Copyright (c) 2026 JOHLEM. Starting with version 0.5.0, hfget is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Earlier copies distributed under MIT retain their original terms. Downloaded models are governed by their own licenses.
+
+An independent project by [johlem.net](https://johlem.net)
