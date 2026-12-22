@@ -45,7 +45,7 @@ fn mounts() -> Vec<(PathBuf, String)> {
 }
 
 /// /proc/mounts écrit les espaces sous la forme \040.
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     s.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
 }
 

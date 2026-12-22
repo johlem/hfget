@@ -1,3 +1,5 @@
+mod history;
+mod library;
 mod dashboard;
 mod settings;
 mod resources;
@@ -30,6 +32,8 @@ Usage: hfget [URL] [DESTINATION]
   hfget --list REPO [MAX_GB]     List group sizes without downloading weights
   hfget --verify DIRECTORY       Verify files offline against the local manifest
   hfget --disks                  List external drives and available space
+  hfget --clear-history           Forget the last successful destination
+  F10 on the home screen         Manage downloaded models and trash
   hfget --monitor                 Live AMD GPU dashboard (F5)
   hfget --gpu-processes           List GPU clients and AI processes (F6)
   hfget --doctor                  Check VRAM, RAM, swap and storage (F8)
@@ -66,6 +70,7 @@ enum Screen {
 }
 
 struct App {
+    library: library::Library,
     example: String,
     dash: dashboard::Dashboard,
     gpu: gpu::Gpu,
@@ -111,8 +116,9 @@ fn main() -> std::io::Result<()> {
         eprintln!("{}", help());
         std::process::exit(2);
     }
-    let input = [args.first().cloned().unwrap_or_default(), args.get(1).cloned().or_else(|| std::env::var("HFGET_DIR").ok()).unwrap_or_else(||settings::get().dir)];
+    let input = [args.first().cloned().unwrap_or_default(), args.get(1).cloned().unwrap_or_else(history::default_dir)];
     let mut app = App {
+        library: library::Library::default(),
         example: disk::example_destination(),
         dash: dashboard::Dashboard::default(),
         gpu: gpu::Gpu::detect(),
@@ -156,7 +162,7 @@ impl App {
             if event::poll(Duration::from_millis(150))? {
                 match event::read()? {
                     Event::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
-                    Event::Paste(s) if self.dash.page==0 && matches!(self.screen, Screen::Form) => {
+                    Event::Paste(s) if !self.library.active && self.dash.page==0 && matches!(self.screen, Screen::Form) => {
                         s.trim().chars().filter(|c| !c.is_control()).for_each(|c| self.insert(c))
                     }
                     _ => {}
@@ -272,6 +278,7 @@ impl App {
             self.quit = true;
             return;
         }
+        if self.library_key(k.code){return;}
         if self.dashboard_key(k.code){return;}
         match self.screen {
             Screen::Form => self.key_form(k.code, ctrl),
@@ -483,6 +490,7 @@ impl App {
     // ---------- affichage ----------
 
     fn draw(&mut self, f: &mut Frame) {
+        if self.library.active{return self.library.draw(f);}
         if self.dash.page!=0{return self.draw_dashboard(f);}
         let [head, body, msg, foot] = Layout::vertical([
             Constraint::Length(2),
@@ -544,7 +552,7 @@ impl App {
             Line::from(self.error.as_str()).light_red()
         };
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), msg);
-        let credit = Line::from("F1 help · F5 GPU · F6 processes · F7 models · F8 doctor · F9 settings").dark_gray();
+        let credit = Line::from("F1 help · F5 GPU · F6 PIDs · F7 fit · F8 doctor · F9 settings · F10 library").dark_gray();
         f.render_widget(Paragraph::new(vec![Line::from(keys).fg(ACCENT), credit]), foot);
     }
 
@@ -566,7 +574,7 @@ impl App {
         let text = vec![
             Line::from(""),
             Line::from(self.gpu.summary()).cyan(),
-            Line::from("Type a name (e.g. Qwen3) and press F4. Default search folder: ~/models.").bold(),
+            Line::from("Type a name (e.g. Qwen3) and press F4. F10 manages models and history.").bold(),
             Line::from("  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"),
             Line::from("  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-Q6_K_XL"),
             Line::from("Example destinations").bold(),

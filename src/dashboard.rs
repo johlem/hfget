@@ -81,7 +81,7 @@ impl App {
         }
         let mut rows=match p{
             1=>vec!["Search   Type a name and press F4. Enter opens the selected repository.".into(),
-                "Storage  Tab changes fields. F2 cycles drives. F3 selects ~/models.".into(),
+                "Storage  F2 drives · F3 ~/models · F10 model library on home screen.".into(),
                 "Files    Space toggles a variant. x clears all. Enter downloads.".into(),
                 "Monitor  F5 to F9 open over the current screen. Esc returns.".into(),
                 "Transfer Downloads continue while monitoring. Ctrl+C quits hfget.".into(),

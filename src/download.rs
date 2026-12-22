@@ -127,7 +127,17 @@ impl Job {
         }
         if !sums.is_empty() {
             match self.write_reports(&sums) {
-                Ok(()) => self.say("Saved SHA256SUMS and manifest.json"),
+                Ok(()) => {
+                    self.say("Saved SHA256SUMS and manifest.json");
+                    #[cfg(not(test))]
+                    if sums.len()==n {
+                        if let Some(dir)=self.dir.parent() {
+                            if let Err(e)=crate::history::remember(dir){
+                                self.say(&format!("Download complete. Could not remember destination: {e}"));
+                            }
+                        }
+                    }
+                }
                 Err(e) => self.say(format!("Could not save reports: {e}")),
             }
         }
