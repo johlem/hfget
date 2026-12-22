@@ -23,7 +23,7 @@ jobs:
       (github.repository == 'johlem/hfget' &&
       (github.event_name == 'release' ||
       (github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.before == '25821581b4b89929e0afc044e88f8c4b4a0fe580'))))
+      (github.event_name == 'workflow_dispatch' || github.event.before == '42103169c5a8b6fcff498fec1c3c444b859be18a'))))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -39,13 +39,18 @@ jobs:
       - id: source
         name: Select a released revision from main
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.6.0' }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.7.0' }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
-          git merge-base --is-ancestor "$sha" origin/main
-          git switch --detach "$sha"
+          case "$GITHUB_EVENT_NAME" in
+            push|pull_request) sha=$GITHUB_SHA ;;
+            *)
+              sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+              git merge-base --is-ancestor "$sha" origin/main
+              git switch --detach "$sha"
+              ;;
+          esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Build a static executable
@@ -53,6 +58,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
+          cargo test --locked --target x86_64-unknown-linux-musl standalone::tests
           cargo build --locked --release --target x86_64-unknown-linux-musl
       - name: Test in an empty root and generate checksum
         env:
@@ -71,6 +77,9 @@ jobs:
           test "$(run_clean --version)" = "hfget ${TAG#v}"
           run_clean --help
           run_clean --capacity
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            env -i PATH=/nonexistent "./$bin" --update
+          fi
           sha256sum "$bin" | tee "$bin.sha256"
           sha256sum -c "$bin.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -101,10 +110,19 @@ jobs:
         run: |
           set -euo pipefail
           bin=hfget-linux-x86_64
-          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$REV"
-          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
           sha256sum -c "$bin.sha256"
-          gh release upload "$TAG" "$bin" "$bin.sha256"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$TAG" = v0.7.0
+            test "$REV" = "$GITHUB_SHA"
+            gh release create "$TAG" "$bin" "$bin.sha256" --target "$REV" \
+              --title 'hfget 0.7.0 — Standalone Linux updates' \
+              --notes 'Standalone Linux x86_64 users: download the binary and checksum below once. Run `sha256sum -c hfget-linux-x86_64.sha256`, then `install -Dm755 hfget-linux-x86_64 "$HOME/.local/bin/hfget"`. Future updates use `hfget --update` without Nix. The updater verifies SHA-256 and checks the executable before and after replacement, with automatic rollback on failed post-install checks. Nix installations keep their existing update path.'
+          else
+            test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$REV"
+            test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
+            gh release upload "$TAG" "$bin" "$bin.sha256"
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$REV"
           gh release download "$TAG" --pattern "$bin*" --dir check
           cmp "$bin" "check/$bin"
           cmp "$bin.sha256" "check/$bin.sha256"

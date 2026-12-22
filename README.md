@@ -14,7 +14,13 @@ chmod +x hfget-linux-x86_64 &&
 ./hfget-linux-x86_64
 ```
 
-To install the verified binary for your account, run `install -Dm755 hfget-linux-x86_64 "$HOME/.local/bin/hfget"`. Run `~/.local/bin/hfget` or simply `hfget` if that directory is on PATH. Download and verify both files again to update. The built-in `--update` command is for Nix profile installations.
+To install the verified binary for your account, run `install -Dm755 hfget-linux-x86_64 "$HOME/.local/bin/hfget"`. Run `~/.local/bin/hfget` or simply `hfget` if that directory is on PATH. If you have the standalone 0.6.0 release, repeat the download, verification and installation once to get the new updater.
+
+### Standalone updates since 0.7.0
+
+Run `hfget --update` (or `./hfget-linux-x86_64 --update` if you kept the original filename). Use your own account, with a writable installation directory. The official x86_64 musl binary uses GitHub Releases directly, even on a machine that has Nix installed. No shell, Nix or Rust is needed for updates. Custom flake sources apply only to Nix installations.
+
+The updater selects a newer stable X.Y.Z tag, checks the exact asset name and SHA-256 file, and checks GitHub’s asset digest when available. It runs version and help checks before and after an atomic exchange on the same filesystem. If the second check fails it exchanges the old file back. If rollback itself fails it reports the backup path. A crash or power loss can interrupt these checks. Unsupported filesystems, insufficient permissions or unavailable release files can prevent updates. The checksum protects against corruption and relies on the same GitHub release for trust. It is not a separate publisher signature.
 
 The standalone build uses static musl linking. GPU diagnostics depend on Linux driver counters. Service management requires systemd and systemctl, and Ollama details can use the optional ollama CLI. These tools are not required to search and download models.
 

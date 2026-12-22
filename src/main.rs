@@ -1,3 +1,4 @@
+mod standalone;
 mod services;
 mod history;
 mod library;
@@ -47,7 +48,7 @@ Usage: hfget [URL] [DESTINATION]
   hfget --doctor                  Check VRAM, RAM, swap and storage (F8)
   hfget --gpu                     Show VRAM and estimated model budget
   hfget --search QUERY            Search GGUF models interactively (F4)
-  hfget --update [SOURCE]         Update from a trusted Nix flake
+  hfget --update [SOURCE]         Update this installation (SOURCE is Nix-only)
   hfget --version
   HFGET_DIR sets the default destination. Press F3 for ~/models.
 
