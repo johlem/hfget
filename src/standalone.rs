@@ -120,10 +120,10 @@ fn latest(agent:&ureq::Agent)->Result<serde_json::Value>{
         403|429=>{
             // A shared IP can exhaust the unauthenticated API quota. Read the
             // public redirect without following it or trusting arbitrary URLs.
-            println!("GitHub API unavailable. Checking the public release link…");
+
             let public:ureq::Agent=ureq::Agent::config_builder()
                 .https_only(true).max_redirects(0)
-                .timeout_global(Some(Duration::from_secs(30)))
+                .timeout_global(Some(Duration::from_secs(8)))
                 .user_agent(concat!("hfget/",env!("CARGO_PKG_VERSION"))).build().into();
             let redirect=public.get("https://github.com/johlem/hfget/releases/latest").call()
                 .map_err(|e|format!("Public release lookup failed: {e}"))?;
@@ -136,7 +136,26 @@ fn latest(agent:&ureq::Agent)->Result<serde_json::Value>{
     }
 }
 
-pub fn update()->Result<()> {
+pub fn is_static()->bool {
+    cfg!(all(target_os="linux",target_arch="x86_64",target_env="musl")) &&
+        !std::env::current_exe().is_ok_and(|p|p.starts_with("/nix/store"))
+}
+
+fn newer(meta:&serde_json::Value,current:&str)->Result<Option<String>> {
+    if meta["draft"]!=false || meta["prerelease"]!=false {return Err("Expected a stable release".into())}
+    let release=meta["tag_name"].as_str().and_then(|s|s.strip_prefix('v')).ok_or("Invalid release tag")?;
+    Ok((version(release)?>version(current)?).then(||release.to_owned()))
+}
+
+pub fn check()->Result<Option<String>> {
+    let agent:ureq::Agent=ureq::Agent::config_builder()
+        .https_only(true).http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(8)))
+        .user_agent("hfget-release-check").build().into();
+    newer(&latest(&agent)?,env!("CARGO_PKG_VERSION"))
+}
+
+pub fn update(requested:Option<&str>)->Result<()> {
     let current=env!("CARGO_PKG_VERSION");
     let target=std::env::current_exe().map_err(|e|e.to_string())?;
     let original=File::open(&target).map_err(|e|e.to_string())?;
@@ -152,11 +171,12 @@ pub fn update()->Result<()> {
         .build().into();
     println!("Checking github.com/johlem/hfget for a stable release…");
     let meta=latest(&agent)?;
-    if meta["draft"]!=false || meta["prerelease"]!=false {return Err("Expected a stable release".into())}
-    let release=meta["tag_name"].as_str().and_then(|s|s.strip_prefix('v')).ok_or("Invalid release tag")?;
-    if version(release)?<=version(current)?{
+    let Some(release)=newer(&meta,current)? else {
         println!("hfget {current} is already up to date.");
         return Ok(());
+    };
+    if requested.is_some_and(|v|v!=release.as_str()){
+        return Err("The latest release changed. Reopen hfget to review it.".into());
     }
     let url=format!("https://github.com/johlem/hfget/releases/download/v{release}/{ASSET}");
     let sum=get(&agent,&format!("{url}.sha256"))?.body_mut().with_config().limit(1024)
@@ -169,7 +189,7 @@ pub fn update()->Result<()> {
     println!("Downloading hfget {release} and checking SHA-256…");
     let response=get(&agent,&url)?;
     let reader=response.into_body().into_reader();
-    install(&target,reader,&expected,release)?;
+    install(&target,reader,&expected,&release)?;
     println!("hfget {release} installed and verified.");
     Ok(())
 }
@@ -177,6 +197,15 @@ pub fn update()->Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stable_update_selection(){
+        let mut release=serde_json::json!({"tag_name":"v1.10.0","draft":false,"prerelease":false});
+        assert_eq!(newer(&release,"1.9.9").unwrap().as_deref(),Some("1.10.0"));
+        assert!(newer(&release,"1.10.0").unwrap().is_none());
+        assert!(newer(&release,"2.0.0").unwrap().is_none());
+        release["prerelease"]=true.into();
+        assert!(newer(&release,"1.0.0").is_err());
+    }
     #[test]
     fn validate_public_redirect(){
         assert_eq!(public_tag("https://github.com/johlem/hfget/releases/tag/v0.7.0").unwrap(),"0.7.0");

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Check for newer stable GitHub releases in the background at interactive startup.
+- Review with F12 and explicitly confirm or defer. Update checks never interrupt downloads.
+- Use F9 to save your preference or run hfget --check-update for a manual check.
+
 ## 0.7.0
 
 - Update official Linux x86_64 binaries from stable GitHub Releases with `hfget --update`.

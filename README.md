@@ -2,6 +2,16 @@
 
 Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface is in English.
 
+## Startup update checks
+
+Starting with 0.8.0, hfget checks the official GitHub Releases page in the background when the interactive downloader starts. The request sends no Hugging Face token, model name or destination. Offline failures are silent. No installer is downloaded or run without your confirmation.
+
+- **F12** reviews an available stable update. Press **y** to exit the interface and install it, or **Esc** / **n** to defer until the next launch. Run hfget again after updating.
+- **F9 → u → s** toggles the startup check and saves the preference. To opt out before first launch, set `check_on_start = false` under `[updates]` in the configuration file or run `HFGET_NO_UPDATE_CHECK=1 hfget`.
+- **hfget --check-update** checks manually without installing. **hfget --update** updates immediately. Ordinary CLI commands, standalone monitors and custom Nix update sources skip the background check.
+
+The notification appears in search and selection screens, never over a running transfer. The standalone updater verifies the release again before installation. The personal Nix profile updater targets the reviewed tag without changing your saved source. Declarative NixOS installations should still be upgraded through their system configuration.
+
 ## Linux x86_64 · standalone download
 
 On a 64-bit Intel or AMD Linux PC, download [hfget-linux-x86_64](https://github.com/johlem/hfget/releases/latest/download/hfget-linux-x86_64) and [its SHA-256 checksum](https://github.com/johlem/hfget/releases/latest/download/hfget-linux-x86_64.sha256) into the same folder. No Nix, Rust or administrator rights are needed. Check your architecture with `uname -m` (expected: `x86_64`).
