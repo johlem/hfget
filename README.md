@@ -120,4 +120,8 @@ For gated models, accept the license on Hugging Face and supply a read-only HF_T
 
 Run `cargo test --locked` or `nix build`. Network tests use a local HTTP server. Keep Cargo.toml, Cargo.lock and package.nix versions in sync when publishing an update.
 
-MIT license · An independent project by [johlem.net](https://johlem.net)
+## License
+
+Copyright (c) 2026 JOHLEM. Starting with version 0.5.0, hfget is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Earlier copies distributed under MIT retain their original terms. Downloaded models are governed by their own licenses.
+
+An independent project by [johlem.net](https://johlem.net)
