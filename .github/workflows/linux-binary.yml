@@ -1,0 +1,111 @@
+name: Linux release binary
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths: ['.github/workflows/linux-binary.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/linux-binary.yml']
+
+permissions: {}
+jobs:
+  build:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.repository == 'johlem/hfget' &&
+      (github.event_name == 'release' ||
+      (github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.before == '25821581b4b89929e0afc044e88f8c4b4a0fe580'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        name: Select a released revision from main
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.6.0' }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main
+          git switch --detach "$sha"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Build a static executable
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+      - name: Test in an empty root and generate checksum
+        env:
+          TAG: ${{ steps.source.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cd dist
+          bin=hfget-linux-x86_64
+          install -m755 ../target/x86_64-unknown-linux-musl/release/hfget "$bin"
+          file "$bin"
+          readelf -l "$bin" > "$RUNNER_TEMP/headers"
+          readelf -d "$bin" > "$RUNNER_TEMP/dynamic"
+          if grep -Eq 'INTERP|NEEDED' "$RUNNER_TEMP/headers" "$RUNNER_TEMP/dynamic"; then exit 1; fi
+          run_clean() { sudo chroot --userspec=65534:65534 "$PWD" "/$bin" "$@"; }
+          test "$(run_clean --version)" = "hfget ${TAG#v}"
+          run_clean --help
+          run_clean --capacity
+          sha256sum "$bin" | tee "$bin.sha256"
+          sha256sum -c "$bin.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name != 'pull_request'
+        with:
+          name: linux-x86_64
+          path: dist/hfget-linux-x86_64*
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.repository == 'johlem/hfget'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: linux-x86_64
+      - name: Attach and verify release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REV: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          bin=hfget-linux-x86_64
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$REV"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
+          sha256sum -c "$bin.sha256"
+          gh release upload "$TAG" "$bin" "$bin.sha256"
+          gh release download "$TAG" --pattern "$bin*" --dir check
+          cmp "$bin" "check/$bin"
+          cmp "$bin.sha256" "check/$bin.sha256"
+          gh release view "$TAG" --json assets --jq '.assets[] | [.name,.size,.url] | @tsv'

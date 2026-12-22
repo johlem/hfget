@@ -2,6 +2,24 @@
 
 Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface is in English.
 
+## Linux x86_64 · standalone download
+
+On a 64-bit Intel or AMD Linux PC, download [hfget-linux-x86_64](https://github.com/johlem/hfget/releases/latest/download/hfget-linux-x86_64) and [its SHA-256 checksum](https://github.com/johlem/hfget/releases/latest/download/hfget-linux-x86_64.sha256) into the same folder. No Nix, Rust or administrator rights are needed. Check your architecture with `uname -m` (expected: `x86_64`).
+
+From that folder:
+
+```sh
+sha256sum -c hfget-linux-x86_64.sha256 &&
+chmod +x hfget-linux-x86_64 &&
+./hfget-linux-x86_64
+```
+
+To install the verified binary for your account, run `install -Dm755 hfget-linux-x86_64 "$HOME/.local/bin/hfget"`. Run `~/.local/bin/hfget` or simply `hfget` if that directory is on PATH. Download and verify both files again to update. The built-in `--update` command is for Nix profile installations.
+
+The standalone build uses static musl linking. GPU diagnostics depend on Linux driver counters. Service management requires systemd and systemctl, and Ollama details can use the optional ollama CLI. These tools are not required to search and download models.
+
+Maintainers: publishing a GitHub Release for a vX.Y.Z tag on main triggers the Linux build. For releases made using GITHUB_TOKEN, run **Actions → Linux release binary → Run workflow** on main with the existing tag. Existing assets are never overwritten.
+
 ## AI Service Manager (0.6.0)
 
 Press **F11** or run `hfget --service-manager` if your terminal uses F11 for fullscreen. The manager queries local system-level units named llama-server.service, ollama.service and vllm.service. It does not control unrelated processes, containers or user units.
