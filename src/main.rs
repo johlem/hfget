@@ -194,7 +194,7 @@ impl App {
             if event::poll(Duration::from_millis(150))? {
                 match event::read()? {
                     Event::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
-                    Event::Paste(s) if !self.notice.confirming && !self.library.active && self.dash.page==0 && matches!(self.screen, Screen::Form) => {
+                    Event::Paste(s) if !self.notice.open && !self.library.active && self.dash.page==0 && matches!(self.screen, Screen::Form) => {
                         s.trim().chars().filter(|c| !c.is_control()).for_each(|c| self.insert(c))
                     }
                     _ => {}
@@ -531,6 +531,7 @@ impl App {
     // ---------- affichage ----------
 
     fn draw(&mut self, f: &mut Frame) {
+        if self.notice.open {return self.notice.draw(f);}
         if self.library.active{return self.library.draw(f);}
         if self.dash.page!=0{return self.draw_dashboard(f);}
         let [head, body, msg, foot] = Layout::vertical([
@@ -598,8 +599,7 @@ impl App {
             Line::from(self.error.as_str()).light_red()
         };
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), msg);
-        let credit = Line::from("F1 help · F5 GPU · F8 doctor · F9 settings · F10 library · F11 services").dark_gray();
-        let keys=if self.notice.confirming {"y install and exit · Esc later"}else{keys};
+        let credit = Line::from("F1 help · F5 GPU · F8 doctor · F9 prefs · F10 library · F11 AI · F12 news").dark_gray();
         f.render_widget(Paragraph::new(vec![Line::from(keys).fg(ACCENT), credit]), foot);
     }
 

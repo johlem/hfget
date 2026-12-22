@@ -6,7 +6,8 @@ Find GGUF models on Hugging Face, compare their sizes with available AMD GPU mem
 
 Starting with 0.8.0, hfget checks the official GitHub Releases page in the background when the interactive downloader starts. The request sends no Hugging Face token, model name or destination. Offline failures are silent. No installer is downloaded or run without your confirmation.
 
-- **F12** reviews an available stable update. Press **y** to exit the interface and install it, or **Esc** / **n** to defer until the next launch. Run hfget again after updating.
+- **F12** shows what changed in the new release. Scroll with ↑/↓, Page Up/Down or Home/End. Press **Enter** to review the installation prompt, then **y** to install and exit. **Esc** goes back and **n** defers until next launch. Run hfget again after updating.
+- When no update is offered, F12 shows the installed version’s bundled changelog offline. For updates, hfget uses GitHub release notes, then the matching section of the tagged changelog if needed. If neither source is available, the release URL is shown.
 - **F9 → u → s** toggles the startup check and saves the preference. To opt out before first launch, set `check_on_start = false` under `[updates]` in the configuration file or run `HFGET_NO_UPDATE_CHECK=1 hfget`.
 - **hfget --check-update** checks manually without installing. **hfget --update** updates immediately. Ordinary CLI commands, standalone monitors and custom Nix update sources skip the background check.
 

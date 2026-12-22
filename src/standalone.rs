@@ -148,11 +148,26 @@ fn newer(meta:&serde_json::Value,current:&str)->Result<Option<String>> {
 }
 
 pub fn check()->Result<Option<String>> {
+    Ok(check_with_notes()?.map(|(version,_)|version))
+}
+
+pub fn check_with_notes()->Result<Option<(String,String)>> {
     let agent:ureq::Agent=ureq::Agent::config_builder()
         .https_only(true).http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(8)))
         .user_agent("hfget-release-check").build().into();
-    newer(&latest(&agent)?,env!("CARGO_PKG_VERSION"))
+    let meta=latest(&agent)?;
+    let Some(tag)=newer(&meta,env!("CARGO_PKG_VERSION"))? else {return Ok(None)};
+    let mut notes=meta["body"].as_str().unwrap_or("").trim().to_owned();
+    if notes.is_empty(){
+        let url=format!("https://raw.githubusercontent.com/johlem/hfget/v{tag}/CHANGELOG.md");
+        if let Ok(mut response)=get(&agent,&url){
+            if let Ok(contents)=response.body_mut().with_config().limit(256*1024).read_to_string(){
+                notes=crate::notice::section(&contents,&tag).to_owned();
+            }
+        }
+    }
+    Ok(Some((tag,notes)))
 }
 
 pub fn update(requested:Option<&str>)->Result<()> {
