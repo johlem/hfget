@@ -4,6 +4,14 @@ use std::{fs, io::Read, path::Path};
 
 pub fn run(args: &[String]) -> Result<(), String> {
     match args[0].as_str() {
+        "--services" | "--loaded" | "--diagnose-vram" if args.len()==1 => {
+            if args[0]=="--diagnose-vram" {
+                for line in crate::resources::report(8,&crate::history::default_dir()){println!("{line}");}
+            }
+            for line in crate::services::report(args[0]=="--loaded"){println!("{line}");}
+        }
+        "--capacity" if args.len()==1 => println!("{}",crate::services::capacity()),
+        "--unload" | "--reload" if args.len()==2 => crate::services::cli(args)?,
         "--clear-history" if args.len()==1 => {
             crate::history::clear().map_err(|e|e.to_string())?;
             println!("Destination history cleared. Models and settings are unchanged.");

@@ -34,6 +34,7 @@ pub fn get()->Settings {state().lock().unwrap().clone()}
 pub fn change(key:char){
     let mut c=state().lock().unwrap();
     match key {
+        'c'=>c.mode=if c.mode=="capacity" {"available"} else {"capacity"}.into(),
         'm'=>c.mode=match c.mode.as_str(){"available"=>"capacity","capacity"=>"hybrid",_=>"available"}.into(),
         '+'=>c.reserve=(c.reserve+1).min(256),
         '-'=>c.reserve=c.reserve.saturating_sub(1),

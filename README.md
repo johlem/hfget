@@ -2,6 +2,33 @@
 
 Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface is in English.
 
+## AI Service Manager (0.6.0)
+
+Press **F11** or run `hfget --service-manager` if your terminal uses F11 for fullscreen. The manager queries local system-level units named llama-server.service, ollama.service and vllm.service. It does not control unrelated processes, containers or user units.
+
+- Select a service with ↑/↓. Press **a** to start, **u** to stop or **r** to restart. Check the service name, then press **y** to confirm. Esc cancels.
+- Stopping or restarting interrupts **all** requests to the unit, including clients like DeckRamen. systemctl handles authorization. No boot settings are changed. Do not run hfget as root.
+- A before/after measurement shows free VRAM immediately around the operation. Loading can continue after systemd reports success. Watch the live reading for the final effect.
+- Model names, context size and device are inferred from readable process arguments, including workers in the service cgroup. These are configuration hints. Ollama also uses the local ollama ps command on port 11434 when installed. Access restrictions can hide details.
+
+In **F5**, press **c** to switch between Capacity and Available, then **s** to save. Capacity estimates the idle GPU budget without stopping any service. Actual GPU use stays visible. On a 15.9 GiB card with a 3 GiB reserve, capacity is about 12.9 GiB even if only 1.7 GiB is currently free.
+
+Read-only commands:
+
+```sh
+hfget --services
+hfget --loaded
+hfget --diagnose-vram
+hfget --capacity
+```
+
+Interactive service commands require the exact confirmation shown. Unload stops the whole unit. Reload performs a restart and can start an inactive unit.
+
+```sh
+hfget --unload llama-server
+hfget --reload llama-server
+```
+
 ## Remember a destination
 
 After all selected files and both reports are saved, hfget records one destination in `$XDG_STATE_HOME/hfget/last-destination.json` (default `~/.local/state/hfget/`). It stores the base folder and mount identity, without a list of models. On startup, an explicit argument wins, followed by HFGET_DIR, a matching remembered folder, then the configured directory. The folder must still exist on the same mount path. If no filesystem UUID is available, the fallback requires the same live mount and directory in the same boot.

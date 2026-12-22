@@ -1,3 +1,4 @@
+mod services;
 mod history;
 mod library;
 mod dashboard;
@@ -34,6 +35,13 @@ Usage: hfget [URL] [DESTINATION]
   hfget --disks                  List external drives and available space
   hfget --clear-history           Forget the last successful destination
   F10 on the home screen         Manage downloaded models and trash
+  hfget --service-manager         Open AI Service Manager (F11)
+  hfget --services                Show supported system services
+  hfget --loaded                  Inspect models in running services
+  hfget --unload SERVICE          Confirm stopping a system service
+  hfget --reload SERVICE          Confirm restarting a system service
+  hfget --diagnose-vram           Diagnose VRAM use and inspect services
+  hfget --capacity                Compare idle and available GPU budgets
   hfget --monitor                 Live AMD GPU dashboard (F5)
   hfget --gpu-processes           List GPU clients and AI processes (F6)
   hfget --doctor                  Check VRAM, RAM, swap and storage (F8)
@@ -101,7 +109,8 @@ fn main() -> std::io::Result<()> {
         println!("{}", help());
         return Ok(());
     }
-    let monitor=args.len()==1 && args[0]=="--monitor";
+    let manager=args.len()==1 && args[0]=="--service-manager";
+    let monitor=manager || (args.len()==1 && args[0]=="--monitor");
     if monitor {args.clear();}
     let search = args.first().is_some_and(|s| s == "--search");
     if search { args = vec![args[1..].join(" ")]; }
@@ -142,7 +151,7 @@ fn main() -> std::io::Result<()> {
         speed: VecDeque::new(),
         quit: false,
     };
-    if monitor {app.page(5); app.dash.standalone=true;}
+    if monitor {app.page(if manager{11}else{5}); app.dash.standalone=true;}
     if search { app.search(); }
     let mut term = ratatui::init();
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
@@ -156,6 +165,15 @@ fn main() -> std::io::Result<()> {
 impl App {
     fn run(&mut self, term: &mut DefaultTerminal) -> std::io::Result<()> {
         while !self.quit {
+            if let Some(action)=self.dash.execute.take(){
+                let _ = execute!(std::io::stdout(), DisableBracketedPaste);
+                ratatui::restore();
+                println!("hfget: {}",action.label());
+                let result=action.run();
+                *term=ratatui::init();
+                let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+                self.dash.completed(result);
+            }
             self.tick();
             self.sample();
             term.draw(|f| self.draw(f))?;
@@ -552,7 +570,7 @@ impl App {
             Line::from(self.error.as_str()).light_red()
         };
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), msg);
-        let credit = Line::from("F1 help · F5 GPU · F6 PIDs · F7 fit · F8 doctor · F9 settings · F10 library").dark_gray();
+        let credit = Line::from("F1 help · F5 GPU · F8 doctor · F9 settings · F10 library · F11 services").dark_gray();
         f.render_widget(Paragraph::new(vec![Line::from(keys).fg(ACCENT), credit]), foot);
     }
 
