@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Update official Linux x86_64 binaries from stable GitHub Releases with `hfget --update`.
+- Check SHA-256 and the binary version before and after an atomic exchange. Restore the previous binary if post-install checks fail.
+- Standalone 0.6.0 users need one manual upgrade. Nix profile updates are unchanged.
+
 ## 0.6.0
 
 - Manage local llama-server, Ollama and vLLM system services from F11 with explicit confirmation.

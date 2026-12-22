@@ -17,6 +17,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("Destination history cleared. Models and settings are unchanged.");
         }
         "--update" if args.len() <= 2 => {
+            if cfg!(all(target_os="linux", target_arch="x86_64", target_env="musl")) && !std::env::current_exe().map_err(|e|e.to_string())?.starts_with("/nix/store") {
+                if args.len()!=1 {return Err("Standalone updates only use official GitHub Releases. Run hfget --update.".into())}
+                return crate::standalone::update();
+            }
             let status = std::process::Command::new("bash")
                 .args(["-c", include_str!("../update.sh"), "hfget-update", env!("CARGO_PKG_VERSION")])
                 .args(&args[1..]).status().map_err(|e| e.to_string())?;
