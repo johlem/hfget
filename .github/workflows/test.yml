@@ -15,3 +15,24 @@ jobs:
       - run: cargo test --locked
       - run: cargo run --locked -- --version
       - run: cargo run --locked -- --capacity
+      - name: Exercise read-only service inspection and confirmation guards
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/fixture"
+          cat > "$RUNNER_TEMP/fixture/systemctl" <<'STUB'
+          #!/bin/sh
+          case "$*" in
+            *" show "*llama-server.service) printf 'LoadState=loaded\nActiveState=active\nMainPID=9999999\nControlGroup=\n' ;;
+            *" show "*) printf 'LoadState=not-found\nActiveState=inactive\n' ;;
+            *) touch "$RUNNER_TEMP/forbidden-action"; exit 1 ;;
+          esac
+          STUB
+          chmod +x "$RUNNER_TEMP/fixture/systemctl"
+          export PATH="$RUNNER_TEMP/fixture:$PATH"
+          target/debug/hfget --services | grep -E 'llama-server.service +active'
+          target/debug/hfget --loaded | grep 'PID 9999999'
+          if target/debug/hfget --unload llama-server </dev/null; then exit 1; fi
+          if target/debug/hfget --reload sshd </dev/null; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/forbidden-action"
+          HFGET_VRAM_GIB=16 HFGET_RESERVE_GIB=3 target/debug/hfget --capacity | grep 'Capacity 13.0 GiB'

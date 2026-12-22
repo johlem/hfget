@@ -1,0 +1,33 @@
+name: Publish hfget 0.6.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0.6.0.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'johlem/hfget' && github.event.before == '41a2061dfa9f383f5a75d99104ba37b5e1634659'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the merged source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release create v0.6.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'hfget 0.6.0 — AI Service Manager' \
+            --notes 'Open F11 or run `hfget --service-manager` to inspect llama-server, Ollama and vLLM system units. Confirm before starting, stopping or restarting a service. Compare free VRAM before and after each action.
+
+          In F5, press **c** to toggle Capacity and Available, then **s** to save. Capacity is a planning estimate and leaves running models untouched.
+
+          Update with `hfget --update` or run this exact version with `nix run github:johlem/hfget/v0.6.0`. Source release for Linux.'
+      - name: Verify the release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.6.0" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release view v0.6.0 --repo "$GITHUB_REPOSITORY" --json url,isDraft
