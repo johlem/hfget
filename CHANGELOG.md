@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Press F12 to read release notes before deciding whether to update.
+- Scroll with the arrow keys or Page Up and Page Down. Enter opens a separate installation prompt.
+- Read the installed version’s notes offline when no update is offered.
+
 ## 0.8.0
 
 - Check for newer stable GitHub releases in the background at interactive startup.
