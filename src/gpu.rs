@@ -3,9 +3,12 @@ use std::{fs, path::Path};
 
 const GIB: u64 = 1 << 30;
 pub struct Gpu {
-    name: String,
-    total: u64,
-    free: u64,
+    pub name: String,
+    pub total: u64,
+    pub free: u64,
+    pub reserve:u64,
+    pub mode:String,
+    pub ram:u64,
 }
 
 fn setting(key: &str) -> Option<u64> {
@@ -21,26 +24,31 @@ fn amd(root: &Path) -> Option<Gpu> {
             .ok()?.trim().parse::<u64>().ok();
         let total = read("mem_info_vram_total")?;
         let free = total.saturating_sub(read("mem_info_vram_used")?);
-        (total > 0).then_some(Gpu { name: format!("AMD {name}"), total, free })
+        (total > 0).then(|| Gpu::new(format!("AMD {name}"), total, free))
     }).max_by_key(|g| g.total)
 }
 
 impl Gpu {
-    pub fn detect() -> Self {
-        if let Some(total) = setting("HFGET_VRAM_GIB") {
-            return Self { name: "Manual".into(), total, free: total };
-        }
-        amd(Path::new("/sys/class/drm")).unwrap_or_else(||
-            Self { name: "Unknown".into(), total: 0, free: 0 })
+    fn new(name:String,total:u64,free:u64)->Self{
+        let c=crate::settings::get();
+        let reserve=setting("HFGET_RESERVE_GIB").unwrap_or(c.reserve*GIB);
+        let ram=crate::resources::memory("MemAvailable").unwrap_or(0).saturating_sub(4*GIB);
+        Self{name,total,free,reserve,mode:c.mode,ram}
     }
-    fn budget(&self) -> u64 {
-        self.free.saturating_sub(setting("HFGET_RESERVE_GIB").unwrap_or(3 * GIB))
+    pub fn physical()->Self{
+        amd(Path::new("/sys/class/drm")).unwrap_or_else(|| Self::new("Unknown".into(),0,0))
+    }
+    pub fn detect() -> Self {
+        if let Some(total)=setting("HFGET_VRAM_GIB"){Self::new("Manual".into(),total,total)}
+        else {Self::physical()}
+    }
+    pub fn budget(&self)->u64 {
+        (if self.mode=="capacity"{self.total}else{self.free}).saturating_sub(self.reserve)
     }
     pub fn summary(&self) -> String {
-        if self.total == 0 { return "Unknown VRAM · set manually: HFGET_VRAM_GIB=16 hfget".into(); }
-        let gib = |n: u64| n as f64 / GIB as f64;
-        format!("{} · {:.1}/{:.1} GiB free · GGUF budget ≈ {:.1} GiB",
-            self.name, gib(self.free), gib(self.total), gib(self.budget()))
+        if self.total==0 {return "Unknown VRAM · set manually: HFGET_VRAM_GIB=16 hfget".into();}
+        format!("{} · {} · GPU budget {} · reserve {}", self.name,self.mode,
+            crate::resources::gib(self.budget()),crate::resources::gib(self.reserve))
     }
     pub fn tag(&self, item: &Item) -> &'static str {
         let s = item.label.to_ascii_lowercase();
@@ -50,7 +58,8 @@ impl Gpu {
         }
         if self.total == 0 || item.size == 0 { "?" }
         else if item.size <= self.budget() { "Suggested" }
-        else if item.size <= self.free { "Tight" }
+        else if self.mode=="hybrid" && item.size<=self.budget().saturating_add(self.ram) { "Hybrid" }
+        else if item.size <= (if self.mode=="capacity"{self.total}else{self.free}) { "Tight" }
         else { "Too large" }
     }
 }
@@ -67,12 +76,19 @@ mod tests {
             fs::write(dir.join("mem_info_vram_total"), (n*GIB).to_string()).unwrap();
             fs::write(dir.join("mem_info_vram_used"), GIB.to_string()).unwrap();
         }
-        let g = amd(&root).unwrap();
+        let mut g = amd(&root).unwrap();
+        g.mode="available".into();
         assert_eq!(g.free,15*GIB);
         let mut i = Item { label:"q-*-of-00002.gguf".into(), files:vec![0], size:16*GIB,on:false };
         assert_eq!(g.tag(&i),"Incomplete");
         i.files.push(1);
         assert_eq!(g.tag(&i),"Too large");
+        g.reserve=3*GIB;
+        g.mode="capacity".into();
+        assert_eq!(g.budget(),13*GIB);
+        g.mode="hybrid".into();
+        g.ram=8*GIB;
+        assert_eq!(g.tag(&i),"Hybrid");
         i.label = "mmproj.gguf".into();
         assert_eq!(g.tag(&i),"");
         fs::remove_dir_all(root).unwrap();

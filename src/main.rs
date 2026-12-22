@@ -1,3 +1,6 @@
+mod dashboard;
+mod settings;
+mod resources;
 mod gpu;
 mod cli;
 mod disk;
@@ -27,6 +30,9 @@ Usage: hfget [URL] [DESTINATION]
   hfget --list REPO [MAX_GB]     List group sizes without downloading weights
   hfget --verify DIRECTORY       Verify files offline against the local manifest
   hfget --disks                  List external drives and available space
+  hfget --monitor                 Live AMD GPU dashboard (F5)
+  hfget --gpu-processes           List GPU clients and AI processes (F6)
+  hfget --doctor                  Check VRAM, RAM, swap and storage (F8)
   hfget --gpu                     Show VRAM and estimated model budget
   hfget --search QUERY            Search GGUF models interactively (F4)
   hfget --update [SOURCE]         Update from a trusted Nix flake
@@ -52,6 +58,7 @@ enum Screen {
 }
 
 struct App {
+    dash: dashboard::Dashboard,
     gpu: gpu::Gpu,
     results: Vec<String>,
     query: String,
@@ -80,6 +87,8 @@ fn main() -> std::io::Result<()> {
         println!("{HELP}");
         return Ok(());
     }
+    let monitor=args.len()==1 && args[0]=="--monitor";
+    if monitor {args.clear();}
     let search = args.first().is_some_and(|s| s == "--search");
     if search { args = vec![args[1..].join(" ")]; }
     if !search && args.first().is_some_and(|s| s.starts_with("--")) {
@@ -93,8 +102,9 @@ fn main() -> std::io::Result<()> {
         eprintln!("{HELP}");
         std::process::exit(2);
     }
-    let input = [args.first().cloned().unwrap_or_default(), args.get(1).cloned().or_else(|| std::env::var("HFGET_DIR").ok()).unwrap_or_default()];
+    let input = [args.first().cloned().unwrap_or_default(), args.get(1).cloned().or_else(|| std::env::var("HFGET_DIR").ok()).unwrap_or_else(||settings::get().dir)];
     let mut app = App {
+        dash: dashboard::Dashboard::default(),
         gpu: gpu::Gpu::detect(),
         query: String::new(),
         choices: ListState::default(),
@@ -116,6 +126,7 @@ fn main() -> std::io::Result<()> {
         speed: VecDeque::new(),
         quit: false,
     };
+    if monitor {app.page(5); app.dash.standalone=true;}
     if search { app.search(); }
     let mut term = ratatui::init();
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
@@ -130,11 +141,12 @@ impl App {
     fn run(&mut self, term: &mut DefaultTerminal) -> std::io::Result<()> {
         while !self.quit {
             self.tick();
+            self.sample();
             term.draw(|f| self.draw(f))?;
             if event::poll(Duration::from_millis(150))? {
                 match event::read()? {
                     Event::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
-                    Event::Paste(s) if matches!(self.screen, Screen::Form) => {
+                    Event::Paste(s) if self.dash.page==0 && matches!(self.screen, Screen::Form) => {
                         s.trim().chars().filter(|c| !c.is_control()).for_each(|c| self.insert(c))
                     }
                     _ => {}
@@ -250,6 +262,7 @@ impl App {
             self.quit = true;
             return;
         }
+        if self.dashboard_key(k.code){return;}
         match self.screen {
             Screen::Form => self.key_form(k.code, ctrl),
             Screen::Results => {
@@ -459,6 +472,7 @@ impl App {
     // ---------- affichage ----------
 
     fn draw(&mut self, f: &mut Frame) {
+        if self.dash.page!=0{return self.draw_dashboard(f);}
         let [head, body, msg, foot] = Layout::vertical([
             Constraint::Length(2),
             Constraint::Min(3),
@@ -519,7 +533,7 @@ impl App {
             Line::from(self.error.as_str()).light_red()
         };
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), msg);
-        let credit = Line::from("An independent project by johlem.net").dark_gray();
+        let credit = Line::from("F1 help · F5 GPU · F6 processes · F7 models · F8 doctor · F9 settings").dark_gray();
         f.render_widget(Paragraph::new(vec![Line::from(keys).fg(ACCENT), credit]), foot);
     }
 
@@ -562,7 +576,7 @@ impl App {
             ListItem::new(Line::from(vec![
                 Span::styled(mark, st),
                 Span::styled(format!("{:<10}", self.gpu.tag(i)), Style::new().fg(match self.gpu.tag(i) {
-                    "Suggested" => Color::Green, "Tight" => Color::Yellow,
+                    "Suggested" => Color::Green, "Hybrid" => ACCENT, "Tight" => Color::Yellow,
                     "Too large" | "Incomplete" => Color::LightRed, _ => Color::DarkGray,
                 })),
                 Span::styled(format!("{:>10}", human(i.size)), Style::new().fg(Color::Yellow)),

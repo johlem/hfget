@@ -10,7 +10,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 .args(&args[1..]).status().map_err(|e| e.to_string())?;
             if !status.success() { return Err("Update interrupted.".into()); }
         }
-        "--gpu" if args.len() == 1 => println!("{}", crate::gpu::Gpu::detect().summary()),
+        "--gpu" | "--gpu-processes" | "--doctor" if args.len()==1 => {
+            let page=match args[0].as_str(){"--gpu"=>5,"--gpu-processes"=>6,_=>8};
+            let dir=std::env::var("HFGET_DIR").unwrap_or_else(|_|crate::settings::get().dir);
+            for row in crate::resources::report(page,&dir){println!("{row}");}
+        }
         "--version" if args.len() == 1 => println!("hfget {}", env!("CARGO_PKG_VERSION")),
         "--disks" if args.len() == 1 => {
             let disks = disk::external_disks();

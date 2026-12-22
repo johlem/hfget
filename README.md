@@ -2,6 +2,41 @@
 
 Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface is in English.
 
+## GPU monitor and resource troubleshooting
+
+Press F5 to open the dashboard inside hfget, including during downloads. Esc returns to the previous screen. Use the arrow keys or Page Up and Page Down to scroll. F1 shows the controls.
+
+| Key | Command | What it shows |
+| --- | --- | --- |
+| F5 | `hfget --monitor` | Live VRAM gauge, utilization, temperatures, clocks, power and fan speed. Use `hfget --gpu` for a snapshot. |
+| F6 | `hfget --gpu-processes` | Visible DRM clients sorted by VRAM and likely AI processes identified by name |
+| F7 | Open a repository first | GGUF estimates for the current model variants |
+| F8 | `hfget --doctor` | VRAM discrepancies, RAM, swap, top resident processes, CPU load averages, drive space and filesystem warnings |
+| F9 | Settings | Change estimation mode, reserve, polling interval and dashboard theme |
+
+Monitoring is read-only. No sudo or external GPU utility is required. The dashboard reads Linux amdgpu sysfs, hwmon and /proc. Missing sensors show n/a. The PCI device ID may identify only a product family. Results depend on kernel support and permissions. Review process names and paths before sharing reports.
+
+If GPU activity is low but VRAM use is high, check F6 for idle inference services. The same DRM client is counted once. Shared buffers, inaccessible processes and driver allocations can cause discrepancies. A gap above 1 GiB is flagged for investigation and does not establish a leak. Check other user sessions and services before closing applications.
+
+### Personal settings
+
+On F7 or F9 press m to cycle modes and +/- to adjust the reserve. Press s to persist settings. F9 also offers r for the refresh interval and t for the dashboard theme. The default **available** mode uses current free VRAM. **Capacity** assumes an idle card and is useful for browsing while another model is loaded. **Hybrid** adds available system RAM minus a 4 GiB margin to the available GPU budget. This is a rough file-size estimate for partial offload, with no speed or context guarantee.
+
+Optional settings file at `~/.config/hfget/config.toml` or under XDG_CONFIG_HOME. Use simple one-line values as shown. Environment overrides take precedence. English and download integrity checks are always enabled.
+
+```toml
+[gpu]
+mode = "available"
+reserve_gib = 3
+refresh_seconds = 1
+
+[interface]
+theme = "dark"
+
+[downloads]
+directory = "~/models"
+```
+
 ## Install on NixOS
 
 With flakes and the Nix CLI enabled, run as your regular user:
@@ -40,8 +75,9 @@ For a declarative NixOS installation, import `module.nix` from the checkout or u
 | Label | Meaning |
 | --- | --- |
 | Suggested | Fits the estimated budget |
+| Hybrid | May fit with partial CPU offload |
 | Tight | Uses some of the reserve |
-| Too large | Larger than currently free GPU memory |
+| Too large | Outside the selected estimate |
 | Incomplete | The shard count differs from the filename |
 | ? | Memory or size unknown |
 
