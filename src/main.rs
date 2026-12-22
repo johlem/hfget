@@ -21,24 +21,24 @@ use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-const HELP: &str = "hfget : télécharger un modèle Hugging Face sur le disque de son choix
+const HELP: &str = "hfget — Download Hugging Face models to a drive of your choice
 
-Usage : hfget [URL] [DESTINATION]
-  hfget --list DEPOT [GO_MAX]    Tailles par groupe, sans télécharger les poids
-  hfget --verify DOSSIER         Contrôle hors ligne du manifeste local
-  hfget --disks                  Disques externes et espace disponible
-  hfget --gpu                     VRAM et budget estimé
-  hfget --search MOTS             Recherche interactive GGUF (F4)
-  hfget --update [SOURCE]         Mise à jour Nix depuis une flake de confiance
+Usage: hfget [URL] [DESTINATION]
+  hfget --list REPO [MAX_GB]     List group sizes without downloading weights
+  hfget --verify DIRECTORY       Verify files offline against the local manifest
+  hfget --disks                  List external drives and available space
+  hfget --gpu                     Show VRAM and estimated model budget
+  hfget --search QUERY            Search GGUF models interactively (F4)
+  hfget --update [SOURCE]         Update from a trusted Nix flake
   hfget --version
-  HFGET_DIR définit la destination par défaut. F3 propose ~/models.
+  HFGET_DIR sets the default destination. Press F3 for ~/models.
 
   hfget
   hfget https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF /media/johlem/BACKUP/llm
   hfget unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K_XL ~/models
 
-Le modèle est rangé dans DESTINATION/<nom du dépôt>/.
-HF_TOKEN : jeton de lecture, seulement pour les modèles privés ou à licence à accepter.";
+Files are saved in DESTINATION/<repository-name>/.
+HF_TOKEN: read token for private or gated models.";
 
 const ACCENT: Color = Color::Cyan;
 
@@ -157,18 +157,18 @@ impl App {
         let Some(j) = &self.job else { return 0 };
         let files = j.files.lock().unwrap();
         let ok = files.iter().filter(|f| matches!(f.phase, Phase::Done(_))).count();
-        println!("{} : {ok}/{} fichiers terminés dans {}", j.repo, files.len(), j.dir.display());
+        println!("{} : {ok}/{} files completed in {}", j.repo, files.len(), j.dir.display());
         for f in files.iter() {
             if let Phase::Failed(e) = &f.phase {
-                println!("  ÉCHEC {} : {e}", f.file.path);
+                println!("  FAILED {} : {e}", f.file.path);
             }
         }
         if ok < files.len() {
-            println!("Pour reprendre là où ça s'est arrêté (recoche les mêmes lignes) :");
+            println!("To resume, run this command and select the same files:");
             println!("  hfget '{}' '{}'", self.input[0].trim(), self.input[1].trim());
             return 1;
         }
-        println!("Vérifier plus tard : cd '{}' && sha256sum -c SHA256SUMS", j.dir.display());
+        println!("Verify later: cd '{}' && sha256sum -c SHA256SUMS", j.dir.display());
         0
     }
 
@@ -176,7 +176,7 @@ impl App {
         self.query = self.input[0].trim().to_owned();
         if self.query.is_empty() {
             self.field = 0;
-            self.error = "Tape un nom, puis F4.".into();
+            self.error = "Type a model name, then press F4.".into();
             return;
         }
         self.error.clear();
@@ -197,7 +197,7 @@ impl App {
                 }
                 Err(mpsc::TryRecvError::Empty) => (),
                 e => {
-                    self.error = match e { Ok(Err(msg)) => msg, _ => "Recherche interrompue".into() };
+                    self.error = match e { Ok(Err(msg)) => msg, _ => "Search interrupted".into() };
                     self.screen = Screen::Form;
                     self.field = 0;
                 }
@@ -209,8 +209,8 @@ impl App {
                     self.items = hf::group(&repo);
                     self.gpu = gpu::Gpu::detect();
                     let gpu = &self.gpu;
-                    self.items.sort_by_key(|i| (gpu.tag(i) != "Conseillé", std::cmp::Reverse(
-                        if gpu.tag(i) == "Conseillé" { i.size } else { 0 })));
+                    self.items.sort_by_key(|i| (gpu.tag(i) != "Suggested", std::cmp::Reverse(
+                        if gpu.tag(i) == "Suggested" { i.size } else { 0 })));
                     let first = self.items.iter().position(|i| i.on && i.size > 50_000_000).unwrap_or(0);
                     self.list = ListState::default().with_selected(Some(first));
                     self.repo = Some(repo);
@@ -223,7 +223,7 @@ impl App {
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
                 Err(_) => {
-                    self.error = "erreur interne pendant la lecture du dépôt".into();
+                    self.error = "Internal error reading repository".into();
                     self.screen = Screen::Form;
                 }
             }
@@ -326,7 +326,7 @@ impl App {
             KeyCode::F(2) => {
                 let disks = disk::external_disks();
                 if disks.is_empty() {
-                    self.error = "aucun disque externe monté (sous /media, /run/media ou /mnt)".into();
+                    self.error = "No external drives mounted under /media, /run/media or /mnt".into();
                 } else {
                     let d = disks[self.disk_choice % disks.len()].join("llm");
                     self.disk_choice += 1;
@@ -429,7 +429,7 @@ impl App {
             KeyCode::Enter => {
                 self.refresh();
                 if self.selected().is_empty() {
-                    self.error = "coche au moins une ligne avec Espace".into();
+                    self.error = "Press Space to select at least one item".into();
                 } else if self.error.is_empty() {
                     self.start();
                 }
@@ -474,7 +474,7 @@ impl App {
             Screen::Run => 2,
         };
         let mut title = vec![Span::styled(" hfget ", Style::new().fg(Color::Black).bg(ACCENT).bold()), "  ".into()];
-        for (i, s) in ["1 Recherche et dossier", "2 Choix", "3 Téléchargement"].iter().enumerate() {
+        for (i, s) in ["1 Search & destination", "2 Select", "3 Download"].iter().enumerate() {
             let st = if i == step { Style::new().fg(ACCENT).bold() } else { Style::new().fg(Color::DarkGray) };
             title.push(Span::styled(*s, st));
             if i < 2 {
@@ -486,33 +486,33 @@ impl App {
         let keys = match self.screen {
             Screen::Form => {
                 self.draw_form(f, body);
-                "F4 rechercher · Entrée valider · Tab · F2 disque · F3 ~/models · Ctrl+U effacer"
+                "F4 search · Enter confirm · Tab switch · F2 drive · F3 ~/models · Ctrl+U clear"
             }
             Screen::Results => {
-                let title = format!(" GGUF · {} · {} dépôts ", self.query, self.results.len());
+                let title = format!(" GGUF · {} · {} repositories ", self.query, self.results.len());
                 let rows = self.results.iter().map(|s| ListItem::new(s.as_str()));
                 let list = List::new(rows).block(panel(&title)).highlight_symbol("› ")
                     .highlight_style(Style::new().fg(Color::Black).bg(ACCENT));
                 f.render_stateful_widget(list, body, &mut self.choices);
-                "↑↓ choisir · Entrée voir les versions · Échap modifier la recherche"
+                "↑↓ select · Enter view variants · Esc edit search"
             }
             Screen::Searching(_) | Screen::Loading(_) => {
                 self.draw_form(f, body);
-                "Échap annuler"
+                "Esc cancel"
             }
             Screen::Select => {
                 self.draw_select(f, body);
-                "Espace cocher · x tout décocher · Entrée télécharger · F4 résultats · Échap retour"
+                "Space toggle · x clear all · Enter download · F4 results · Esc back"
             }
             Screen::Run => self.draw_run(f, body),
         };
 
         let text = if matches!(self.screen, Screen::Searching(_)) {
-            Line::from("Recherche GGUF sur Hugging Face…").yellow()
+            Line::from("Searching Hugging Face for GGUF models…").yellow()
         } else if matches!(self.screen, Screen::Results) {
             Line::from(self.gpu.summary()).cyan()
         } else if matches!(self.screen, Screen::Loading(_)) {
-            Line::from("Lecture de la liste des fichiers sur Hugging Face…").yellow()
+            Line::from("Loading files from Hugging Face…").yellow()
         } else if matches!(self.screen, Screen::Run) {
             Line::from(self.job.as_ref().map(|j| j.log.lock().unwrap().clone()).unwrap_or_default()).yellow()
         } else {
@@ -526,7 +526,7 @@ impl App {
     fn draw_form(&self, f: &mut Frame, area: Rect) {
         let [a, b, help] =
             Layout::vertical([Constraint::Length(3), Constraint::Length(3), Constraint::Min(0)]).areas(area);
-        for (i, (r, name)) in [(a, " Recherche GGUF (F4) ou URL du modèle "), (b, " Dossier de destination ")].into_iter().enumerate() {
+        for (i, (r, name)) in [(a, " GGUF search (F4) or model URL "), (b, " Destination folder ")].into_iter().enumerate() {
             let active = self.field == i && matches!(self.screen, Screen::Form);
             let block = panel(name).border_style(Style::new().fg(if active { ACCENT } else { Color::DarkGray }));
             let w = r.width.saturating_sub(3) as usize;
@@ -537,18 +537,18 @@ impl App {
                 f.set_cursor_position((r.x + 1 + (self.cursor[i] - skip) as u16, r.y + 1));
             }
         }
-        let token = if self.client.has_token() { "HF_TOKEN détecté" } else { "sans jeton (suffisant pour les modèles publics)" };
+        let token = if self.client.has_token() { "HF_TOKEN detected" } else { "No token (public models only)" };
         let text = vec![
             Line::from(""),
             Line::from(self.gpu.summary()).cyan(),
-            Line::from("Tape un nom (ex. Qwen3), puis F4. Dossier vide → ~/models.").bold(),
+            Line::from("Type a name (e.g. Qwen3) and press F4. Default search folder: ~/models.").bold(),
             Line::from("  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"),
             Line::from("  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-Q6_K_XL"),
-            Line::from("Exemples de destination").bold(),
+            Line::from("Example destinations").bold(),
             Line::from("  /media/johlem/BACKUP/llm     ~/models"),
             Line::from(""),
-            Line::from("Un sous-dossier au nom du modèle est créé automatiquement.").dark_gray(),
-            Line::from(format!("Accès : {token}")).dark_gray(),
+            Line::from("A subfolder named after the repository is created automatically.").dark_gray(),
+            Line::from(format!("Access: {token}")).dark_gray(),
         ];
         f.render_widget(Paragraph::new(text), help);
     }
@@ -558,12 +558,12 @@ impl App {
         let repo = self.repo.as_ref().unwrap();
         let rows = self.items.iter().map(|i| {
             let (mark, st) = if i.on { ("[x] ", Style::new().fg(Color::Green)) } else { ("[ ] ", Style::new()) };
-            let n = if i.files.len() > 1 { format!("  {} fichiers", i.files.len()) } else { String::new() };
+            let n = if i.files.len() > 1 { format!("  {} files", i.files.len()) } else { String::new() };
             ListItem::new(Line::from(vec![
                 Span::styled(mark, st),
                 Span::styled(format!("{:<10}", self.gpu.tag(i)), Style::new().fg(match self.gpu.tag(i) {
-                    "Conseillé" => Color::Green, "Serré" => Color::Yellow,
-                    "Dépasse" | "Incomplet" => Color::LightRed, _ => Color::DarkGray,
+                    "Suggested" => Color::Green, "Tight" => Color::Yellow,
+                    "Too large" | "Incomplete" => Color::LightRed, _ => Color::DarkGray,
                 })),
                 Span::styled(format!("{:>10}", human(i.size)), Style::new().fg(Color::Yellow)),
                 Span::styled(format!("  {}", i.label), st),
@@ -580,22 +580,22 @@ impl App {
         let total: u64 = self.items.iter().filter(|i| i.on).map(|i| i.size).sum();
         let mut lines = vec![
             Line::from(self.gpu.summary()).cyan(),
-            Line::from(vec!["Dossier   ".dark_gray(), self.dir.display().to_string().into()]),
+            Line::from(vec!["Folder    ".dark_gray(), self.dir.display().to_string().into()]),
             Line::from(vec![
-                "Sélection ".dark_gray(),
+                "Selected  ".dark_gray(),
                 human(total).yellow().bold(),
-                format!("   reste à télécharger : {}", human(self.need)).into(),
+                format!("   left to download: {}", human(self.need)).into(),
             ]),
         ];
         if let Some(d) = &self.disk {
             let c = if d.free >= self.need { Color::Green } else { Color::Red };
             lines.push(Line::from(vec![
-                "Disque    ".dark_gray(),
-                format!("{} ({})   libre : ", d.mount.display(), d.fs).into(),
+                "Drive     ".dark_gray(),
+                format!("{} ({})   free: ", d.mount.display(), d.fs).into(),
                 human(d.free).fg(c).bold(),
             ]));
         }
-        f.render_widget(Paragraph::new(lines).block(panel(" Résumé ")), info);
+        f.render_widget(Paragraph::new(lines).block(panel(" Summary ")), info);
     }
 
     fn draw_run(&self, f: &mut Frame, area: Rect) -> &'static str {
@@ -615,7 +615,7 @@ impl App {
                 .block(panel(&format!(" {} ", j.repo)))
                 .gauge_style(Style::new().fg(color).bg(Color::Black))
                 .ratio(ratio.clamp(0.0, 1.0))
-                .label(format!("{:.1} %   {} / {}", (ratio * 1000.0).floor() / 10.0, human(done), human(total)).replace('.', ",")),
+                .label(format!("{:.1} %   {} / {}", (ratio * 1000.0).floor() / 10.0, human(done), human(total))),
             g,
         );
 
@@ -625,14 +625,14 @@ impl App {
             _ => 0.0,
         };
         let line = if finished && failed > 0 {
-            Line::from(format!("{failed} fichier(s) en échec : appuie sur r pour réessayer")).light_red().bold()
+            Line::from(format!("{failed} file(s) failed. Press r to retry")).light_red().bold()
         } else if finished {
-            Line::from("Terminé et vérifié. Tu peux démonter le disque après avoir quitté.").green().bold()
+            Line::from("Download verified. You can unmount the drive after quitting.").green().bold()
         } else if checking {
-            Line::from("Relecture du disque et calcul du SHA-256…").yellow()
+            Line::from("Reading files and computing SHA-256…").yellow()
         } else {
             let eta = if rate > 1000.0 { clock((total - done) as f64 / rate) } else { "…".into() };
-            Line::from(format!("{}/s   temps restant : {eta}", human(rate as u64)))
+            Line::from(format!("{}/s   time left: {eta}", human(rate as u64)))
         };
         f.render_widget(line, stats);
 
@@ -640,11 +640,11 @@ impl App {
         let rows = files.iter().map(|x| {
             let pct = || if x.file.size == 0 { 100 } else { x.done * 100 / x.file.size };
             let (s, c) = match &x.phase {
-                Phase::Waiting => ("en attente".to_string(), Color::DarkGray),
+                Phase::Waiting => ("queued".to_string(), Color::DarkGray),
                 Phase::Downloading => (format!("↓ {} %", pct()), ACCENT),
-                Phase::Checking => (format!("vérification {} %", pct()), Color::Yellow),
-                Phase::Done(true) => ("✓ SHA-256 conforme".into(), Color::Green),
-                Phase::Done(false) => ("✓ taille conforme".into(), Color::Green),
+                Phase::Checking => (format!("verifying {}%", pct()), Color::Yellow),
+                Phase::Done(true) => ("✓ SHA-256 verified".into(), Color::Green),
+                Phase::Done(false) => ("✓ size verified".into(), Color::Green),
                 Phase::Failed(e) => (format!("✗ {e}"), Color::LightRed),
             };
             ListItem::new(vec![
@@ -653,12 +653,12 @@ impl App {
             ])
         });
         let mut st = ListState::default().with_selected(current);
-        f.render_stateful_widget(List::new(rows).block(panel(" Fichiers ")), list, &mut st);
+        f.render_stateful_widget(List::new(rows).block(panel(" Files ")), list, &mut st);
 
         match (finished, failed) {
-            (false, _) => "q arrêter (le téléchargement reprendra au prochain lancement)",
-            (true, 0) => "v relire et revérifier le disque · n autre modèle · q quitter",
-            (true, _) => "r réessayer · n autre modèle · q quitter",
+            (false, _) => "q stop (select the same files later to resume)",
+            (true, 0) => "v verify again · n new model · q quit",
+            (true, _) => "r retry · n new model · q quit",
         }
     }
 }

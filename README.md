@@ -1,6 +1,6 @@
 # hfget
 
-Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface currently uses French labels.
+Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface is in English.
 
 ## Install on NixOS
 
@@ -39,10 +39,10 @@ For a declarative NixOS installation, import `module.nix` from the checkout or u
 
 | Label | Meaning |
 | --- | --- |
-| Conseillé | Fits the estimated budget |
-| Serré | Uses some of the reserve |
-| Dépasse | Larger than currently free GPU memory |
-| Incomplet | The shard count differs from the filename |
+| Suggested | Fits the estimated budget |
+| Tight | Uses some of the reserve |
+| Too large | Larger than currently free GPU memory |
+| Incomplete | The shard count differs from the filename |
 | ? | Memory or size unknown |
 
 Linux amdgpu counters provide total and used VRAM for the card with the largest capacity. The budget subtracts 3 GiB from free memory by default. Each variant is assessed independently. Context length, runtime overhead and additional components can change actual memory use.

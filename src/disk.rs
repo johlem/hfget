@@ -10,16 +10,16 @@ pub struct Info {
 pub fn expand(s: &str) -> Result<PathBuf, String> {
     let s = s.trim().trim_matches(['"', '\'']);
     let p = if s == "~" || s.starts_with("~/") {
-        let home = std::env::var("HOME").map_err(|_| "HOME introuvable")?;
+        let home = std::env::var("HOME").map_err(|_| "HOME is not set")?;
         PathBuf::from(home).join(s[1..].trim_start_matches('/'))
     } else {
         PathBuf::from(s)
     };
     if !p.is_absolute() {
-        return Err("donne un chemin complet, par exemple /media/johlem/BACKUP/llm ou ~/models".into());
+        return Err("Enter an absolute path, e.g. /mnt/backup/llm or ~/models".into());
     }
     if p.components().any(|c| c == std::path::Component::ParentDir) {
-        return Err("« .. » n'est pas accepté dans la destination".into());
+        return Err("Destination cannot contain '..'".into());
     }
     Ok(p)
 }
@@ -54,10 +54,10 @@ pub fn external_disks() -> Vec<PathBuf> {
 pub fn inspect(dest: &Path) -> Result<Info, String> {
     let mut near = dest;
     while !near.exists() {
-        near = near.parent().ok_or("destination invalide")?;
+        near = near.parent().ok_or("invalid destination")?;
     }
     if !near.is_dir() {
-        return Err(format!("{} n'est pas un dossier", near.display()));
+        return Err(format!("{} is not a directory", near.display()));
     }
     let real = near.canonicalize().map_err(|e| e.to_string())?;
     let (mount, fs) = mounts()
@@ -68,7 +68,7 @@ pub fn inspect(dest: &Path) -> Result<Info, String> {
         .unwrap_or((PathBuf::from("/"), "?".into()));
     if external(dest) && !external(&mount) {
         return Err(format!(
-            "aucun disque monté sous {} : l'écriture irait sur le disque interne. Monte le disque (F2 liste les disques montés)",
+            "No drive mounted under {}. Mount it first to avoid writing to internal storage. Press F2 to list drives.",
             dest.display()
         ));
     }
@@ -78,10 +78,10 @@ pub fn inspect(dest: &Path) -> Result<Info, String> {
 
 pub fn check(info: &Info, needed: u64, biggest: u64) -> Result<(), String> {
     if ["vfat", "msdos"].contains(&info.fs.as_str()) && biggest >= 1 << 32 {
-        return Err("disque en FAT32 : fichiers limités à 4 Go. Il faut de l'ext4 ou de l'exFAT".into());
+        return Err("FAT32 cannot store files of 4 GiB or larger. Use ext4 or exFAT.".into());
     }
     if needed > info.free {
-        return Err(format!("place insuffisante : il faut {}, il reste {}", human(needed), human(info.free)));
+        return Err(format!("Not enough space: {} required, {} free", human(needed), human(info.free)));
     }
     Ok(())
 }
@@ -90,13 +90,13 @@ pub fn check(info: &Info, needed: u64, biggest: u64) -> Result<(), String> {
 pub fn human(b: u64) -> String {
     let b = b as f64;
     let (v, u) = match b {
-        _ if b >= 1e12 => (b / 1e12, "To"),
-        _ if b >= 1e9 => (b / 1e9, "Go"),
-        _ if b >= 1e6 => (b / 1e6, "Mo"),
-        _ if b >= 1e3 => (b / 1e3, "Ko"),
-        _ => return format!("{b} o"),
+        _ if b >= 1e12 => (b / 1e12, "TB"),
+        _ if b >= 1e9 => (b / 1e9, "GB"),
+        _ if b >= 1e6 => (b / 1e6, "MB"),
+        _ if b >= 1e3 => (b / 1e3, "kB"),
+        _ => return format!("{b} B"),
     };
-    format!("{v:.1} {u}").replace('.', ",")
+    format!("{v:.1} {u}")
 }
 
 #[cfg(test)]
@@ -111,7 +111,7 @@ mod tests {
         let fat = Info { mount: "/x".into(), fs: "vfat".into(), free: 1 << 40 };
         assert!(check(&fat, 1, 5_000_000_000).is_err());
         assert!(check(&fat, 1, 1_000).is_ok());
-        assert_eq!(human(52_200_000_000), "52,2 Go");
+        assert_eq!(human(52_200_000_000), "52.2 GB");
         assert_eq!(unescape("/media/j/MON\\040DISQUE"), "/media/j/MON DISQUE");
     }
 }

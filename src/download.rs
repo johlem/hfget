@@ -127,8 +127,8 @@ impl Job {
         }
         if !sums.is_empty() {
             match self.write_reports(&sums) {
-                Ok(()) => self.say("SHA256SUMS et manifest.json écrits"),
-                Err(e) => self.say(format!("rapports non écrits : {e}")),
+                Ok(()) => self.say("Saved SHA256SUMS and manifest.json"),
+                Err(e) => self.say(format!("Could not save reports: {e}")),
             }
         }
         self.finished.store(true, Ordering::Release);
@@ -137,7 +137,7 @@ impl Job {
     fn one(self: &Arc<Self>, i: usize, f: &RemoteFile) -> Result<String, Fail> {
         let path = self.dir.join(&f.path);
         let part = part_path(&path);
-        fs::create_dir_all(path.parent().unwrap()).map_err(io("création du dossier"))?;
+        fs::create_dir_all(path.parent().unwrap()).map_err(io("creating folder"))?;
 
         // Déjà présent : on relit le disque au lieu de retélécharger.
         if len(&path) == Some(f.size) {
@@ -146,7 +146,7 @@ impl Job {
             if f.sha256.as_ref().is_none_or(|s| *s == sum) {
                 return Ok(sum);
             }
-            self.say(format!("{} est abîmé : nouveau téléchargement", f.path));
+            self.say(format!("{} is corrupt. Downloading again", f.path));
         }
 
         let mut tries = 0;
@@ -155,25 +155,25 @@ impl Job {
             let before = len(&part).unwrap_or(0);
             match self.attempt(i, f, &part) {
                 Ok(sum) if f.sha256.as_ref().is_none_or(|s| *s == sum) => {
-                    fs::rename(&part, &path).map_err(io("renommage"))?;
+                    fs::rename(&part, &path).map_err(io("renaming"))?;
                     return Ok(sum);
                 }
                 Ok(_) => {
-                    fs::remove_file(&part).map_err(io("suppression"))?;
+                    fs::remove_file(&part).map_err(io("removing"))?;
                     if bad_hash {
-                        return Err(Fail::Fatal("empreinte SHA-256 incorrecte deux fois : fichier rejeté".into()));
+                        return Err(Fail::Fatal("SHA-256 mismatch twice. File rejected".into()));
                     }
                     bad_hash = true;
-                    self.say(format!("{} : empreinte incorrecte, on recommence", f.path));
+                    self.say(format!("{} : checksum mismatch, retrying", f.path));
                 }
                 Err(Fail::Retry(e)) => {
                     // Le compteur repart à zéro dès que ça avance.
                     tries = if len(&part).unwrap_or(0) > before { 1 } else { tries + 1 };
                     if tries >= MAX_TRIES {
-                        return Err(Fail::Fatal(format!("{e} (abandon après {MAX_TRIES} essais)")));
+                        return Err(Fail::Fatal(format!("{e} (stopped after {MAX_TRIES} attempts)")));
                     }
                     let wait = self.backoff * 2u32.pow(tries - 1).min(30);
-                    self.say(format!("{e} : essai {}/{MAX_TRIES} dans {} s", tries + 1, wait.as_secs()));
+                    self.say(format!("{e} : attempt {}/{MAX_TRIES} in {} s", tries + 1, wait.as_secs()));
                     let t = Instant::now();
                     while t.elapsed() < wait {
                         self.stop()?;
@@ -188,7 +188,7 @@ impl Job {
     fn attempt(self: &Arc<Self>, i: usize, f: &RemoteFile, part: &Path) -> Result<String, Fail> {
         let mut pos = len(part).unwrap_or(0);
         if pos > f.size {
-            fs::remove_file(part).map_err(io("suppression"))?;
+            fs::remove_file(part).map_err(io("removing"))?;
             pos = 0;
         }
         let mut hash = Sha256::new();
@@ -197,7 +197,7 @@ impl Job {
             hash = self.hash_file(i, part)?;
         }
         self.set(i, Phase::Downloading);
-        let mut out = OpenOptions::new().create(true).append(true).open(part).map_err(io("ouverture"))?;
+        let mut out = OpenOptions::new().create(true).append(true).open(part).map_err(io("opening"))?;
 
         if pos < f.size {
             // Un fil lit le réseau ; ici on écrit. Un blocage se voit au délai de réception.
@@ -224,7 +224,7 @@ impl Job {
                             buf.truncate(n);
                             Ok((std::mem::take(&mut restart), buf))
                         }
-                        Err(e) => Err(Fail::Retry(format!("connexion coupée : {e}"))),
+                        Err(e) => Err(Fail::Retry(format!("connection lost: {e}"))),
                     };
                     let end = msg.is_err();
                     if tx.send(msg).is_err() || end {
@@ -239,46 +239,46 @@ impl Job {
                 let (restart, buf) = match rx.recv_timeout(Duration::from_millis(200)) {
                     Ok(m) => m?,
                     Err(RecvTimeoutError::Timeout) if last.elapsed() < self.stall => continue,
-                    Err(RecvTimeoutError::Timeout) => return Err(Fail::Retry("plus aucune donnée reçue".into())),
-                    Err(RecvTimeoutError::Disconnected) => return Err(Fail::Retry("connexion terminée trop tôt".into())),
+                    Err(RecvTimeoutError::Timeout) => return Err(Fail::Retry("no data received".into())),
+                    Err(RecvTimeoutError::Disconnected) => return Err(Fail::Retry("connection closed early".into())),
                 };
                 last = Instant::now();
                 if restart {
                     // Le serveur a ignoré la reprise et renvoie tout depuis le début.
-                    out.set_len(0).map_err(io("écriture"))?;
+                    out.set_len(0).map_err(io("writing"))?;
                     (pos, synced, hash) = (0, 0, Sha256::new());
                 }
                 if pos + buf.len() as u64 > f.size {
                     drop(out);
-                    fs::remove_file(part).map_err(io("suppression"))?;
-                    return Err(Fail::Fatal("le serveur envoie plus de données qu'annoncé".into()));
+                    fs::remove_file(part).map_err(io("removing"))?;
+                    return Err(Fail::Fatal("server sent more data than expected".into()));
                 }
-                out.write_all(&buf).map_err(io("écriture"))?;
+                out.write_all(&buf).map_err(io("writing"))?;
                 hash.update(&buf);
                 pos += buf.len() as u64;
                 self.done(i, pos);
                 *self.net.lock().unwrap() += buf.len() as u64;
                 // Vide le cache régulièrement : la progression reflète le vrai disque.
                 if pos - synced >= SYNC_EVERY {
-                    out.sync_data().map_err(io("écriture"))?;
+                    out.sync_data().map_err(io("writing"))?;
                     synced = pos;
                     last = Instant::now();
                 }
             }
         }
-        out.sync_all().map_err(io("écriture"))?;
+        out.sync_all().map_err(io("writing"))?;
         Ok(hex(hash.finalize()))
     }
 
     fn hash_file(&self, i: usize, p: &Path) -> Result<Sha256, Fail> {
-        let mut f = File::open(p).map_err(io("lecture"))?;
+        let mut f = File::open(p).map_err(io("reading"))?;
         // Demande au noyau d'oublier son cache, pour relire réellement le disque.
         let _ = f.sync_all();
         let _ = rustix::fs::fadvise(&f, 0, None, rustix::fs::Advice::DontNeed);
         let (mut h, mut buf, mut n) = (Sha256::new(), vec![0; BLOCK], 0u64);
         loop {
             self.stop()?;
-            let r = f.read(&mut buf).map_err(io("lecture"))?;
+            let r = f.read(&mut buf).map_err(io("reading"))?;
             if r == 0 {
                 return Ok(h);
             }

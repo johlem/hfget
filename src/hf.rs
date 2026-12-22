@@ -65,7 +65,7 @@ impl Client {
         if from > 0 {
             req = req.header("Range", format!("bytes={from}-"));
         }
-        req.call().map_err(|e| format!("réseau : {e}"))
+        req.call().map_err(|e| format!("network: {e}"))
     }
 
     fn json(&self, url: &str) -> Result<(Value, Option<String>), String> {
@@ -77,8 +77,8 @@ impl Client {
             .with_config()
             .limit(64 << 20)
             .read_to_string()
-            .map_err(|e| format!("réponse illisible : {e}"))?;
-        let v = serde_json::from_str(&text).map_err(|_| "réponse inattendue de Hugging Face".to_string())?;
+            .map_err(|e| format!("unreadable response: {e}"))?;
+        let v = serde_json::from_str(&text).map_err(|_| "unexpected Hugging Face response".to_string())?;
         Ok((v, next))
     }
 
@@ -87,32 +87,32 @@ impl Client {
         let (info, _) = self.json(&format!("{}/api/models/{}/revision/{}", self.base, target.repo, target.rev))?;
         let commit = info["sha"].as_str().unwrap_or_default().to_string();
         if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("commit du dépôt introuvable".into());
+            return Err("repository commit not found".into());
         }
         let mut url = format!("{}/api/models/{}/tree/{}?recursive=true", self.base, target.repo, commit);
         let mut files = Vec::new();
         loop {
             let (page, next) = self.json(&url)?;
-            for e in page.as_array().ok_or("liste de fichiers inattendue")? {
+            for e in page.as_array().ok_or("unexpected file listing")? {
                 if e["type"] != "file" {
                     continue;
                 }
-                let path = e["path"].as_str().ok_or("fichier sans nom")?.to_string();
+                let path = e["path"].as_str().ok_or("missing filename")?.to_string();
                 if !safe_path(&path) {
-                    return Err(format!("nom de fichier refusé par sécurité : {}", path.escape_debug()));
+                    return Err(format!("unsafe filename rejected: {}", path.escape_debug()));
                 }
-                let size = e["lfs"]["size"].as_u64().or(e["size"].as_u64()).ok_or("fichier sans taille")?;
+                let size = e["lfs"]["size"].as_u64().or(e["size"].as_u64()).ok_or("missing file size")?;
                 let sha256 = e["lfs"]["oid"].as_str().map(|s| s.trim_start_matches("sha256:").to_lowercase());
                 files.push(RemoteFile { path, size, sha256 });
             }
             match next {
                 Some(n) if n.starts_with(&format!("{}/", self.base)) => url = n,
-                Some(_) => return Err("pagination vers un autre site refusée".into()),
+                Some(_) => return Err("cross-site pagination blocked".into()),
                 None => break,
             }
         }
         if files.is_empty() {
-            return Err("ce dépôt ne contient aucun fichier".into());
+            return Err("repository contains no files".into());
         }
         Ok(Repo { target, commit, files })
     }
@@ -125,10 +125,10 @@ impl Client {
 pub fn check_status(code: u16) -> Result<(), String> {
     match code {
         200 | 206 => Ok(()),
-        401 | 403 => Err("accès refusé : dépôt inexistant, privé ou à licence à accepter. Accepte la licence sur le site, puis lance avec HF_TOKEN".into()),
-        404 => Err("introuvable (404) : vérifie l'URL".into()),
-        429 => Err("trop de requêtes (429) : réessaie dans quelques minutes".into()),
-        c => Err(format!("réponse HTTP {c}")),
+        401 | 403 => Err("Access denied. Check the repository, accept any required license online and set HF_TOKEN.".into()),
+        404 => Err("Not found (404). Check the URL".into()),
+        429 => Err("Too many requests (429). Retry in a few minutes".into()),
+        c => Err(format!("HTTP response {c}")),
     }
 }
 
@@ -162,14 +162,14 @@ pub fn parse_url(input: &str) -> Result<Target, String> {
         if ["huggingface.co", "www.huggingface.co", "hf.co"].contains(&first) {
             parts.remove(0);
         } else if first.contains('.') && (input.contains("://") || parts.len() > 2) {
-            return Err(format!("site non pris en charge : {first} (attendu : huggingface.co)"));
+            return Err(format!("Unsupported site: {first} (expected huggingface.co)"));
         }
     }
     if matches!(parts.first(), Some(&"datasets") | Some(&"spaces")) {
-        return Err("seuls les modèles sont pris en charge (pas les datasets ni les spaces)".into());
+        return Err("Only model repositories are supported".into());
     }
     if parts.len() < 2 {
-        return Err("URL incomplète. Exemple : https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF".into());
+        return Err("Incomplete URL. Example: https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF".into());
     }
     // Forme Ollama : proprietaire/depot:QUANT
     let (name, quant) = parts[1].split_once(':').unwrap_or((parts[1], ""));
@@ -184,7 +184,7 @@ pub fn parse_url(input: &str) -> Result<Target, String> {
         }
     }
     if !ok(parts[0]) || !ok(name) || !ok(&rev) {
-        return Err("caractères inattendus dans l'URL".into());
+        return Err("Unexpected characters in URL".into());
     }
     Ok(Target { repo: format!("{}/{}", parts[0], name), rev, focus })
 }
@@ -315,11 +315,11 @@ impl Client {
         let url = format!("{}/api/models?search={}&filter=gguf&sort=downloads&direction=-1&limit=40",
             self.base, encode(query.trim()));
         let (page, _) = self.json(&url)?;
-        let rows: Vec<_> = page.as_array().ok_or("Réponse de recherche invalide")?.iter()
+        let rows: Vec<_> = page.as_array().ok_or("Invalid search response")?.iter()
             .filter_map(|v| v["id"].as_str().or_else(|| v["modelId"].as_str()))
             .filter(|s| parse_url(s).is_ok_and(|t| t.repo == *s))
             .map(str::to_owned).collect();
-        if rows.is_empty() { return Err("Aucun dépôt GGUF trouvé. Essaie un terme plus court.".into()); }
+        if rows.is_empty() { return Err("No GGUF repositories found. Try a shorter search term.".into()); }
         Ok(rows)
     }
 }

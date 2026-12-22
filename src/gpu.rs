@@ -28,30 +28,30 @@ fn amd(root: &Path) -> Option<Gpu> {
 impl Gpu {
     pub fn detect() -> Self {
         if let Some(total) = setting("HFGET_VRAM_GIB") {
-            return Self { name: "Manuel".into(), total, free: total };
+            return Self { name: "Manual".into(), total, free: total };
         }
         amd(Path::new("/sys/class/drm")).unwrap_or_else(||
-            Self { name: "Inconnu".into(), total: 0, free: 0 })
+            Self { name: "Unknown".into(), total: 0, free: 0 })
     }
     fn budget(&self) -> u64 {
         self.free.saturating_sub(setting("HFGET_RESERVE_GIB").unwrap_or(3 * GIB))
     }
     pub fn summary(&self) -> String {
-        if self.total == 0 { return "VRAM inconnue · réglage manuel : HFGET_VRAM_GIB=16 hfget".into(); }
+        if self.total == 0 { return "Unknown VRAM · set manually: HFGET_VRAM_GIB=16 hfget".into(); }
         let gib = |n: u64| n as f64 / GIB as f64;
-        format!("{} · {:.1}/{:.1} Gio libres · budget GGUF ≈ {:.1} Gio",
+        format!("{} · {:.1}/{:.1} GiB free · GGUF budget ≈ {:.1} GiB",
             self.name, gib(self.free), gib(self.total), gib(self.budget()))
     }
     pub fn tag(&self, item: &Item) -> &'static str {
         let s = item.label.to_ascii_lowercase();
         if !s.ends_with(".gguf") || ["mmproj","projector","adapter","lora-","imatrix"].iter().any(|k| s.contains(*k)) { return ""; }
         if let Some((_, tail)) = s.rsplit_once("-*-of-") {
-            if tail.trim_end_matches(".gguf").parse::<usize>().ok() != Some(item.files.len()) { return "Incomplet"; }
+            if tail.trim_end_matches(".gguf").parse::<usize>().ok() != Some(item.files.len()) { return "Incomplete"; }
         }
         if self.total == 0 || item.size == 0 { "?" }
-        else if item.size <= self.budget() { "Conseillé" }
-        else if item.size <= self.free { "Serré" }
-        else { "Dépasse" }
+        else if item.size <= self.budget() { "Suggested" }
+        else if item.size <= self.free { "Tight" }
+        else { "Too large" }
     }
 }
 
@@ -70,9 +70,9 @@ mod tests {
         let g = amd(&root).unwrap();
         assert_eq!(g.free,15*GIB);
         let mut i = Item { label:"q-*-of-00002.gguf".into(), files:vec![0], size:16*GIB,on:false };
-        assert_eq!(g.tag(&i),"Incomplet");
+        assert_eq!(g.tag(&i),"Incomplete");
         i.files.push(1);
-        assert_eq!(g.tag(&i),"Dépasse");
+        assert_eq!(g.tag(&i),"Too large");
         i.label = "mmproj.gguf".into();
         assert_eq!(g.tag(&i),"");
         fs::remove_dir_all(root).unwrap();
