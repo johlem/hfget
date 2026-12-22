@@ -1,0 +1,95 @@
+use crate::{disk, hf};
+use sha2::{Digest, Sha256};
+use std::{fs, io::Read, path::Path};
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    match args[0].as_str() {
+        "--update" if args.len() <= 2 => {
+            let status = std::process::Command::new("bash")
+                .args(["-c", include_str!("../update.sh"), "hfget-update", env!("CARGO_PKG_VERSION")])
+                .args(&args[1..]).status().map_err(|e| e.to_string())?;
+            if !status.success() { return Err("Mise à jour interrompue.".into()); }
+        }
+        "--gpu" if args.len() == 1 => println!("{}", crate::gpu::Gpu::detect().summary()),
+        "--version" if args.len() == 1 => println!("hfget {}", env!("CARGO_PKG_VERSION")),
+        "--disks" if args.len() == 1 => {
+            let disks = disk::external_disks();
+            if disks.is_empty() { println!("Aucun disque externe monté."); }
+            for p in disks {
+                let info = disk::inspect(&p)?;
+                println!("{}  {}  {} libres", p.display(), info.fs, disk::human(info.free));
+            }
+        }
+        "--list" if (2..=3).contains(&args.len()) => {
+            let limit = args.get(2).map(|s| s.parse::<u64>()).transpose()
+                .map_err(|_| "Indique un nombre entier de Go.")?
+                .unwrap_or(u64::MAX).saturating_mul(1_000_000_000);
+            let repo = hf::Client::from_env().list(hf::parse_url(&args[1])?)?;
+            let mut rows = hf::group(&repo);
+            rows.retain(|i| i.size <= limit);
+            rows.sort_by_key(|i| i.size);
+            if rows.is_empty() { return Err("Aucun groupe sous cette limite.".into()); }
+            for row in rows {
+                println!("{:>10}  {:>3} fichier(s)  {}", disk::human(row.size), row.files.len(), row.label);
+            }
+        }
+        "--verify" if args.len() == 2 => verify(Path::new(&args[1]))?,
+        _ => return Err(crate::HELP.to_owned()),
+    }
+    Ok(())
+}
+
+fn check(root: &Path, name: &str, meta: &serde_json::Value) -> Result<(), String> {
+    if !hf::safe_path(name) { return Err("chemin invalide".into()); }
+    let path = root.join(name).canonicalize().map_err(|e| e.to_string())?;
+    if !path.starts_with(root) || !path.is_file() { return Err("fichier invalide".into()); }
+    let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
+    if Some(f.metadata().map_err(|e| e.to_string())?.len()) != meta["size"].as_u64() {
+        return Err("taille incorrecte".into());
+    }
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 1024 * 1024];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 { break; }
+        hash.update(&buf[..n]);
+    }
+    let actual = format!("{:x}", hash.finalize());
+    if Some(actual.as_str()) != meta["sha256"].as_str() { return Err("SHA-256 incorrect".into()); }
+    Ok(())
+}
+
+fn verify(dir: &Path) -> Result<(), String> {
+    let root = dir.canonicalize().map_err(|e| e.to_string())?;
+    let data = fs::read(root.join("manifest.json")).map_err(|e| format!("manifest.json : {e}"))?;
+    let manifest: serde_json::Value = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+    let files = manifest["files"].as_object().filter(|m| !m.is_empty()).ok_or("Manifeste vide ou invalide")?;
+    let mut bad = 0;
+    for (name, meta) in files {
+        match check(&root, name, meta) {
+            Ok(()) => println!("OK  {name:?}"),
+            Err(e) => { bad += 1; eprintln!("ERREUR  {name:?}  {e}"); }
+        }
+    }
+    if bad > 0 { return Err(format!("{bad} erreur(s) sur {} fichier(s)", files.len())); }
+    println!("{} fichier(s) conformes au manifeste local.", files.len());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn offline() {
+        let p = std::env::temp_dir().join(format!("hfget-check-{}", std::process::id()));
+        fs::create_dir(&p).unwrap();
+        fs::write(p.join("manifest.json"), r#"{"files":{"x":{"size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}}}"#).unwrap();
+        fs::write(p.join("x"), b"abc").unwrap();
+        assert!(verify(&p).is_ok());
+        fs::write(p.join("x"), b"abd").unwrap();
+        assert!(verify(&p).is_err());
+        fs::remove_file(p.join("x")).unwrap();
+        assert!(verify(&p).is_err());
+        fs::remove_dir_all(p).unwrap();
+    }
+}

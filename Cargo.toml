@@ -1,0 +1,18 @@
+[package]
+name = "hfget"
+version = "0.3.2"
+edition = "2021"
+license = "MIT"
+description = "Search, download and verify Hugging Face models in a Linux terminal"
+
+[dependencies]
+ratatui = "0.30"
+# Pas de gzip : on veut les octets bruts, pour que Range et SHA-256 restent exacts.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+serde_json = "1"
+sha2 = "0.10"
+rustix = { version = "1", features = ["fs"] }
+
+[profile.release]
+lto = "thin"
+strip = true
