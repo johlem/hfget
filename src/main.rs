@@ -40,11 +40,19 @@ Usage: hfget [URL] [DESTINATION]
   HFGET_DIR sets the default destination. Press F3 for ~/models.
 
   hfget
-  hfget https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF /media/johlem/BACKUP/llm
+  hfget https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF {drive}
   hfget unsloth/Qwen4-35B-A3B-GGUF:UD-Q6_K_XL ~/models
 
 Files are saved in DESTINATION/<repository-name>/.
 HF_TOKEN: read token for private or gated models.";
+
+fn help() -> String {
+    let path = disk::example_destination();
+    let quoted = if path == "~/models" { path } else {
+        format!("'{}'", path.replace("'", "'\\''"))
+    };
+    HELP.replace("{drive}", &quoted)
+}
 
 const ACCENT: Color = Color::Cyan;
 
@@ -58,6 +66,7 @@ enum Screen {
 }
 
 struct App {
+    example: String,
     dash: dashboard::Dashboard,
     gpu: gpu::Gpu,
     results: Vec<String>,
@@ -84,7 +93,7 @@ struct App {
 fn main() -> std::io::Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{HELP}");
+        println!("{}", help());
         return Ok(());
     }
     let monitor=args.len()==1 && args[0]=="--monitor";
@@ -99,11 +108,12 @@ fn main() -> std::io::Result<()> {
         return Ok(());
     }
     if args.len() > 2 || args.iter().any(|a| a.starts_with('-')) {
-        eprintln!("{HELP}");
+        eprintln!("{}", help());
         std::process::exit(2);
     }
     let input = [args.first().cloned().unwrap_or_default(), args.get(1).cloned().or_else(|| std::env::var("HFGET_DIR").ok()).unwrap_or_else(||settings::get().dir)];
     let mut app = App {
+        example: disk::example_destination(),
         dash: dashboard::Dashboard::default(),
         gpu: gpu::Gpu::detect(),
         query: String::new(),
@@ -337,6 +347,7 @@ impl App {
                 self.field = 1;
             }
             KeyCode::F(2) => {
+                self.example = disk::example_destination();
                 let disks = disk::external_disks();
                 if disks.is_empty() {
                     self.error = "No external drives mounted under /media, /run/media or /mnt".into();
@@ -559,7 +570,7 @@ impl App {
             Line::from("  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"),
             Line::from("  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-Q6_K_XL"),
             Line::from("Example destinations").bold(),
-            Line::from("  /media/johlem/BACKUP/llm     ~/models"),
+            Line::from(if self.example == "~/models" { "  ~/models".to_owned() } else { format!("  {}     ~/models", self.example) }),
             Line::from(""),
             Line::from("A subfolder named after the repository is created automatically.").dark_gray(),
             Line::from(format!("Access: {token}")).dark_gray(),

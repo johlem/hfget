@@ -38,7 +38,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
         }
         "--verify" if args.len() == 2 => verify(Path::new(&args[1]))?,
-        _ => return Err(crate::HELP.to_owned()),
+        _ => return Err(crate::help()),
     }
     Ok(())
 }

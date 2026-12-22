@@ -9,6 +9,15 @@ pub struct Info {
 
 pub fn expand(s: &str) -> Result<PathBuf, String> {
     let s = s.trim().trim_matches(['"', '\'']);
+    let expanded;
+    let s = if s.split('/').any(|v| matches!(v, "$USER" | "${USER}")) {
+        let name = username().ok_or("USER and LOGNAME are unavailable")?;
+        expanded = s.split('/').map(|v| match v {
+            "$USER" | "${USER}" => name.as_str(),
+            _ => v,
+        }).collect::<Vec<_>>().join("/");
+        expanded.as_str()
+    } else { s };
     let p = if s == "~" || s.starts_with("~/") {
         let home = std::env::var("HOME").map_err(|_| "HOME is not set")?;
         PathBuf::from(home).join(s[1..].trim_start_matches('/'))
@@ -114,4 +123,38 @@ mod tests {
         assert_eq!(human(52_200_000_000), "52.2 GB");
         assert_eq!(unescape("/media/j/MON\\040DISQUE"), "/media/j/MON DISQUE");
     }
+}
+
+fn username() -> Option<String> {
+    ["USER", "LOGNAME"].into_iter().filter_map(|k| std::env::var(k).ok())
+        .find(|s| !s.is_empty() && s != "." && s != ".." &&
+              !s.contains('/') && !s.chars().any(char::is_control))
+}
+
+fn example(user: Option<&str>, mounts: &[PathBuf], nixos: bool) -> PathBuf {
+    let Some(user) = user else { return "~/models".into() };
+    let roots = if nixos { ["/run/media", "/media"] } else { ["/media", "/run/media"] };
+    for root in roots {
+        let base = Path::new(root).join(user);
+        if let Some(drive) = mounts.iter().find(|p| p.parent() == Some(base.as_path())
+            && !p.to_string_lossy().chars().any(char::is_control)) {
+            return drive.join("llm");
+        }
+    }
+    Path::new(roots[0]).join(user).join("BACKUP/llm")
+}
+
+pub fn example_destination() -> String {
+    example(username().as_deref(), &external_disks(), Path::new("/etc/NIXOS").exists()
+        || Path::new("/run/current-system/nixos-version").exists()
+        || Path::new("/run/media").is_dir()).display().to_string()
+}
+
+#[test]
+fn destination_examples() {
+    let disks = [PathBuf::from("/run/media/alex/Shared"), PathBuf::from("/media/sam/My Disk")];
+    assert_eq!(example(Some("sam"), &disks, true), PathBuf::from("/media/sam/My Disk/llm"));
+    assert_eq!(example(Some("alex"), &[], true), PathBuf::from("/run/media/alex/BACKUP/llm"));
+    assert_eq!(example(Some("sam"), &[], false), PathBuf::from("/media/sam/BACKUP/llm"));
+    assert_eq!(example(None, &disks, true), PathBuf::from("~/models"));
 }

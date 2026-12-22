@@ -69,7 +69,7 @@ For a declarative NixOS installation, import `module.nix` from the checkout or u
 ## Choose a model
 
 1. Type a search term and press F4. Search returns up to 40 GGUF repositories sorted by downloads. Press Enter to inspect a repository or F4 from the file list to return to results.
-2. Use Tab to edit the destination on the form. F2 cycles through mounted external drives. F3 selects ~/models. Set HFGET_DIR to change the default.
+2. Use Tab to edit the destination on the form. F2 cycles through mounted external drives. F3 selects ~/models. Set HFGET_DIR to change the default. Examples use your mounted drive when available. BACKUP is a placeholder. The destination field also accepts $USER or ${USER} as a path component, for example `/run/media/$USER/BACKUP/llm`.
 3. Press Space to toggle a variant, x to clear all selections and Enter to download. Small root metadata files may already be checked. Standard split GGUF weights are grouped together.
 
 | Label | Meaning |
