@@ -1,0 +1,51 @@
+{
+  "name": "hfget",
+  "captures": "captures",
+  "output": "out",
+  "xterm": "node_modules/@xterm/xterm",
+  "cols": 100,
+  "rows": 28,
+  "stills": {
+    "search": "*_results",
+    "select": "*_selected",
+    "download": "*_done",
+    "gpu": "*_gpu"
+  },
+  "gif": [
+    { "match": "*_form", "seconds": 1.2 },
+    { "match": "*_type", "seconds": 0.9 },
+    { "match": "*_results", "seconds": 2.4 },
+    { "match": "*_select", "seconds": 1.6 },
+    { "match": "*_scroll", "seconds": 1.8 },
+    { "match": "*_toolarge", "seconds": 1.6 },
+    { "match": "*_selected", "seconds": 1.5 },
+    { "match": "*_dl", "seconds": 4 },
+    { "match": "*_done", "seconds": 2 }
+  ],
+  "video": {
+    "scenes": [
+      { "title": "Which GGUF fits your GPU?", "shots": [
+        { "match": "*_form", "seconds": 0.5 },
+        { "match": "*_type", "seconds": 1.3 },
+        { "match": "*_searching", "seconds": 0.4 } ] },
+      { "title": "Search Hugging Face", "subtitle": "from your terminal", "shots": [
+        { "match": "*_results", "seconds": 1.9 } ] },
+      { "title": "See what fits your VRAM", "subtitle": "before you download", "shots": [
+        { "match": "*_select", "seconds": 1.5 },
+        { "match": "*_scroll", "seconds": 1.4 },
+        { "match": "*_toolarge", "seconds": 2 },
+        { "match": "*_selected", "seconds": 1 } ] },
+      { "title": "Download and verify", "subtitle": "SHA-256 checked", "zoom": 2.02, "shots": [
+        { "match": "*_dl", "seconds": 4 },
+        { "match": "*_done", "seconds": 1.8 } ] }
+    ],
+    "end": {
+      "name": "hfget",
+      "line": "Find, compare and download GGUF models",
+      "url": "github.com/johlem/hfget",
+      "meta": "Rust  ·  Linux  ·  Apache 2.0",
+      "note": "Demo with simulated GPU and transfer, sped up",
+      "seconds": 2.6
+    }
+  }
+}

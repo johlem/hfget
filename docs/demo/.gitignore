@@ -1,0 +1,7 @@
+/captures/
+/out/
+/node_modules/
+/package.json
+/package-lock.json
+/.work.*
+__pycache__/
