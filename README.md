@@ -2,6 +2,28 @@
 
 Find GGUF models on Hugging Face, compare their sizes with available AMD GPU memory, and download them to a local or external drive. The Rust terminal interface is in English.
 
+![hfget demo: search for a model, pick a variant, download it and open the GPU monitor](docs/images/demo.gif)
+
+## Screenshots
+
+**Search** · GGUF repositories sorted by downloads (F4)
+
+![Search results for Qwen3-14B with 40 GGUF repositories](docs/images/search.png)
+
+**Select** · every variant compared with your GPU budget and free drive space
+
+![Variants of Qwen3-14B-GGUF labelled Suggested, with file sizes and a summary of the destination drive](docs/images/select.png)
+
+**Download** · live progress, speed and time left
+
+![Download in progress with a progress bar, transfer speed and the list of queued files](docs/images/download.png)
+
+**GPU monitor** · VRAM, temperatures, power and clocks (F5)
+
+![Live GPU dashboard showing VRAM use, temperatures, power and clock speeds](docs/images/gpu.png)
+
+*Captured from hfget 0.9.0 in a demo environment: file names and sizes come from Hugging Face; GPU readings and transfer speed are simulated, and the animation is shortened.*
+
 ## Startup update checks
 
 Starting with 0.8.0, hfget checks the official GitHub Releases page in the background when the interactive downloader starts. The request sends no Hugging Face token, model name or destination. Offline failures are silent. No installer is downloaded or run without your confirmation.
